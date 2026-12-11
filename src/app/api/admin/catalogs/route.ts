@@ -31,10 +31,14 @@ export async function GET() {
         const session = await adminSession()
         if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
         if (!['super_admin', 'company_admin'].includes(session.actor.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-        const [devices, events] = await Promise.all([
+        const [devices, eventsWithTheme] = await Promise.all([
             session.admin.from('device_types').select('id, name, is_active').order('created_at'),
             session.admin.from('events').select(EVENT_COLUMNS).order('created_at'),
         ])
+        // Sebelum migrasi 031 kolom tema event belum ada: tampilkan daftar event tanpa tema.
+        const events = eventsWithTheme.error?.code === '42703'
+            ? await session.admin.from('events').select('id, name, is_active').order('created_at')
+            : eventsWithTheme
         if (devices.error || events.error) return NextResponse.json({ error: 'Gagal memuat daftar device/event. Coba refresh.' }, { status: 500 })
         return NextResponse.json({ device_types: devices.data, events: events.data })
     } catch {

@@ -71,7 +71,7 @@ export default function AppearancePage() {
 
             const { data: profile } = await supabase
                 .from('profiles')
-                .select('theme, tier, subscription_valid_until, slug, unlocked_templates, company_id, event_id')
+                .select('theme, tier, subscription_valid_until, slug, unlocked_templates, company_id')
                 .eq('user_id', user.id)
                 .single()
 
@@ -91,8 +91,11 @@ export default function AppearancePage() {
                     const template = CARD_TEMPLATES.find(option => option.id === company?.card_template)
                     if (company && template) setCompanyTheme({ name: company.name, template: template.name })
                 }
-                if (profile.event_id) {
-                    const { data: event } = await supabase.rpc('nfc_public_event', { p_id: profile.event_id })
+                // Terpisah dari query utama: sebelum migrasi 031 kolom event_id belum ada,
+                // dan halaman ini tetap harus jalan.
+                const { data: eventLink } = await supabase.from('profiles').select('event_id').eq('user_id', user.id).maybeSingle()
+                if (eventLink?.event_id) {
+                    const { data: event } = await supabase.rpc('nfc_public_event', { p_id: eventLink.event_id })
                     const locked = lockedEventTemplate(event)
                     const template = CARD_TEMPLATES.find(option => option.id === locked)
                     if (event && template) setEventTheme({ name: event.name, template: template.name, until: event.theme_locked_until })
