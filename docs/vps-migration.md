@@ -25,7 +25,7 @@ User ──► my.gentanala.com (A record → IP VPS)
    (`/docker/biolink-pro/`) menjalankan `deploy/docker-compose.yml`.
    "Update" project = tarik `:latest` lalu jalankan ulang container.
 3. Traefik (project `traefik`) membaca label container dan mengarahkan
-   `BIOLINK_DOMAIN` ke port 3000, sama seperti `gentanala-erp`.
+   domain di label router ke port 3000, sama seperti `gentanala-erp`.
 
 ## Environment
 
