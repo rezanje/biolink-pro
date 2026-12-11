@@ -13,6 +13,7 @@ import LeadCaptureModal from '@/components/LeadCaptureModal'
 import { trackProfileView, trackLinkClick } from '@/lib/analytics'
 import ArunaAnimation from '@/components/special/ArunaAnimation'
 import PrabowoAnimation from '@/components/special/PrabowoAnimation'
+import RocketAnimation, { RocketMark } from '@/components/special/RocketAnimation'
 import AIAssistant from '@/components/profile/AIAssistant'
 import PortraitGallery from '@/components/profile/PortraitGallery'
 import Concierge from '@/components/assistant/Concierge'
@@ -22,10 +23,10 @@ import PetBuddy from '@/components/pet/PetBuddy'
 import PetGreeting from '@/components/pet/PetGreeting'
 import { usePetSpriteReady } from '@/components/pet/PetSprite'
 import { PET_FEATURE_ENABLED, selectPetCharacter } from '@/lib/pet/pet-selection.mjs'
-import { getSelectedSpecialGreetingAnimation, getWelcomeCloseDelay, shouldShowSpecialGreetingAnimation } from '@/lib/special-greeting.mjs'
+import { getSelectedSpecialGreetingAnimation, getWelcomeCloseDelay, getWelcomeWord, shouldShowSpecialGreetingAnimation } from '@/lib/special-greeting.mjs'
 import { activeRedirectUrl, normalizeUrl } from '@/lib/redirect-mode.mjs'
 import { NeonSkyline } from '@/components/profile/NeonSkyline'
-import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, publicCardTemplate, isExclusiveTemplate } from '@/lib/card-design.mjs'
+import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, publicCardTemplate, isExclusiveTemplate, lockedEventTemplate } from '@/lib/card-design.mjs'
 import { canUsePublicTranslate } from '@/lib/profile-display.mjs'
 import { UiLanguageProvider, UiLanguageSelect, useUiLanguage } from '@/components/UiLanguageProvider'
 
@@ -113,6 +114,10 @@ function PublicProfileInner() {
                 const { data: company } = dbProfile.company_id
                     ? await supabase.from('companies').select('name, logo_url, card_template').eq('id', dbProfile.company_id).maybeSingle()
                     : { data: null }
+                // Peserta event: tema event dikunci selama periode event, badge edisi permanen.
+                const { data: event } = dbProfile.event_id
+                    ? await supabase.rpc('nfc_public_event', { p_id: dbProfile.event_id })
+                    : { data: null }
                 const uiTheme = dbProfile.theme || {}
                 let draftTheme: Record<string, string> = {}
                 if (designPreview) {
@@ -125,9 +130,11 @@ function PublicProfileInner() {
                 // Locked layouts can be demonstrated in the picker; saved public cards retain tier restrictions.
                 const canPreviewLayout = designPreview && thumbnailTemplate !== null && cardTemplate(thumbnailTemplate) === thumbnailTemplate
                 // Template eksklusif (mis. Neon Coast) hanya tampil kalau dibuka untuk profil ini.
-                const shownTemplate = canPreviewLayout ? cardTemplate(renderedTheme.template_id) : publicCardTemplate(renderedTheme.template_id, dbProfile, Date.now(), company?.card_template)
-                const companyForced = !canPreviewLayout && Boolean(company?.card_template) && shownTemplate === company?.card_template
-                const companyPreset = companyForced ? cardThemeForTemplate(shownTemplate, {}) : null
+                // Tema yang dipaksakan: perusahaan dulu, lalu event yang masih terkunci.
+                const forcedTemplate: string | null = company?.card_template || lockedEventTemplate(event)
+                const shownTemplate = canPreviewLayout ? cardTemplate(renderedTheme.template_id) : publicCardTemplate(renderedTheme.template_id, dbProfile, Date.now(), forcedTemplate)
+                const themeForced = !canPreviewLayout && Boolean(forcedTemplate) && shownTemplate === forcedTemplate
+                const companyPreset = themeForced ? cardThemeForTemplate(shownTemplate, {}) : null
                 const processedProfile = {
                     ...dbProfile,
                     whatsapp: renderedTheme.whatsapp || '',
@@ -137,10 +144,11 @@ function PublicProfileInner() {
                     gallery: uiTheme.gallery || [],
                     files: uiTheme.files || [],
                     links: dbProfile.social_links || uiTheme.links || [],
-                    welcome_word: uiTheme.welcome_word || 'hello',
+                    welcome_word: getWelcomeWord(dbProfile, uiTheme.welcome_word),
                     welcome_duration: uiTheme.welcome_duration,
                     primary_color: cardAccent(companyPreset ? companyPreset.primary : renderedTheme.primary),
                     company_brand: company ? { name: company.name, logo_url: company.logo_url } : null,
+                    event_badge: event ? { name: event.name as string, label: (event.badge_label as string | null)?.trim() || null } : null,
                     template_id: shownTemplate,
                     font_pair: companyPreset ? cardFont(companyPreset.font_pair) : canUsePremiumDesign(dbProfile.tier, dbProfile.subscription_valid_until) || canPreviewLayout || isExclusiveTemplate(shownTemplate) ? cardFont(renderedTheme.font_pair) : 'classic',
                     active_mode: designPreview ? 'profile' : uiTheme.active_mode || 'profile',
@@ -408,9 +416,11 @@ function PublicProfileInner() {
     const cnyLogo: string | null = profile.company_brand?.logo_url || (hasCnyIdentity ? '/cny-logo.png' : null)
     const showCompanyInRole = profile.company && (!isCny || profile.company.trim().toLowerCase() !== profile.display_name?.trim().toLowerCase())
     const isNeon = templateId === 'neon'
+    // Rocket: tema event merah-putih, selalu terang.
+    const isRocket = templateId === 'rocket'
     const isPosterTheme = isVoyage || isStatement
-    const isLightMode = !isCny && (profile.theme_mode === 'light' || profile.theme_mode === 'liquid_glass')
-    const isLiquidGlass = profile.theme_mode === 'liquid_glass'
+    const isLightMode = !isCny && (isRocket || profile.theme_mode === 'light' || profile.theme_mode === 'liquid_glass')
+    const isLiquidGlass = !isRocket && profile.theme_mode === 'liquid_glass'
     const isGrayscale = profile.image_filter === 'grayscale'
     const primaryColor = cardAccent(profile.primary_color)
     const fontPair = cardFont(profile.font_pair)
@@ -508,6 +518,9 @@ function PublicProfileInner() {
     const textSecondary = isLightMode ? 'text-zinc-700' : 'text-white/90'
     const textMuted = isLightMode ? 'text-zinc-500' : 'text-white/60'
     const selectedSpecialAnimation = getSelectedSpecialGreetingAnimation(profile)
+    const isRocketGreeting = shouldShowSpecialGreetingAnimation(profile) && selectedSpecialAnimation === 'rocket'
+    // Sapaan Rocket Series: tulisan serif merah, bukan gaya mesin ketik hijau.
+    const welcomeTone = isRocketGreeting ? 'text-[#C8102E]' : isLightMode ? 'text-zinc-900' : 'text-emerald-400'
 
     // ── Pet asisten ─────────────────────────────────────────────────────
     // Tidak tampil saat profil sedang mode redirect (pengunjung memang sedang
@@ -546,12 +559,12 @@ function PublicProfileInner() {
     return (
         <>
             {/* Desktop background */}
-            <div className={`hidden md:block fixed inset-0 -z-10 ${isCny ? 'bg-[#111811]' : isNeon ? 'bg-[radial-gradient(circle_at_50%_0%,#5b1a6e_0%,#1a0830_55%,#0d0418_100%)]' : isVoyage ? isLightMode ? 'bg-[#a7b58c]' : 'bg-[#15281c]' : isStatement ? isLightMode ? 'bg-[#40ce7a]' : 'bg-[#103526]' : isPortrait ? isLightMode ? 'bg-[#f1eadb]' : 'bg-[#24211e]' : 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900'}`} />
+            <div className={`hidden md:block fixed inset-0 -z-10 ${isCny ? 'bg-[#111811]' : isRocket ? 'bg-[#efe7e4]' : isNeon ? 'bg-[radial-gradient(circle_at_50%_0%,#5b1a6e_0%,#1a0830_55%,#0d0418_100%)]' : isVoyage ? isLightMode ? 'bg-[#a7b58c]' : 'bg-[#15281c]' : isStatement ? isLightMode ? 'bg-[#40ce7a]' : 'bg-[#103526]' : isPortrait ? isLightMode ? 'bg-[#f1eadb]' : 'bg-[#24211e]' : 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900'}`} />
 
             <div
                 data-card-template={templateId}
                 data-card-expanded={isPortrait && portraitExpanded ? 'true' : 'false'}
-                style={isPortrait || isPosterTheme || isCny ? { '--portrait-accent': primaryColor, '--poster-accent': primaryColor, '--cny-accent': primaryColor } as CSSProperties : undefined}
+                style={isPortrait || isPosterTheme || isCny || isRocket ? { '--portrait-accent': primaryColor, '--poster-accent': primaryColor, '--cny-accent': primaryColor, '--rocket-accent': primaryColor } as CSSProperties : undefined}
                 data-card-font={fontPair}
                 data-card-mode={profile.theme_mode}
                 onClickCapture={designPreview ? event => {
@@ -596,13 +609,21 @@ function PublicProfileInner() {
                                 {petIntroDone && shouldShowSpecialGreetingAnimation(profile) && selectedSpecialAnimation === 'prabowo' && (
                                     <PrabowoAnimation mode="loop" size={180} />
                                 )}
+                                {petIntroDone && isRocketGreeting && (
+                                    <RocketAnimation size={200} />
+                                )}
 
                                 {petIntroDone && (
                                 <motion.span
                                     initial={{ opacity: 0 }}
                                     animate={{ opacity: 1 }}
-                                    className={`block max-w-full text-center text-4xl leading-tight break-words md:text-5xl ${isLightMode ? 'text-zinc-900' : 'text-emerald-400'}`}
-                                    style={{
+                                    className={`block max-w-full text-center text-4xl leading-tight break-words md:text-5xl ${welcomeTone}`}
+                                    style={isRocketGreeting ? {
+                                        fontFamily: "Georgia, 'Times New Roman', serif",
+                                        fontWeight: 400,
+                                        fontStyle: 'italic',
+                                        letterSpacing: '-0.02em',
+                                    } : {
                                         fontFamily: "var(--font-mono), 'JetBrains Mono', 'Fira Code', 'Courier New', monospace",
                                         fontWeight: 500,
                                         fontStyle: 'normal',
@@ -614,7 +635,7 @@ function PublicProfileInner() {
                                         <motion.span
                                             animate={{ opacity: [1, 0] }}
                                             transition={{ repeat: Infinity, duration: 0.5 }}
-                                            className={`inline-block ml-0.5 ${isLightMode ? 'text-zinc-900' : 'text-emerald-400'}`}
+                                            className={`inline-block ml-0.5 ${welcomeTone}`}
                                         >
                                             ▌
                                         </motion.span>
@@ -637,9 +658,15 @@ function PublicProfileInner() {
                             : <span className="card-cny-wordmark">{cnyCompanyName}</span>}
                         <UiLanguageSelect />
                     </header>}
+                    {isRocket && <header className="card-rocket-header">
+                        <span className="card-rocket-wordmark">
+                            <RocketMark size={22} />
+                        </span>
+                        <UiLanguageSelect />
+                    </header>}
 
                     {/* Hero Photo — STICKY, stays fixed while card scrolls over it */}
-                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : '55vh' }}>
+                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : isRocket ? 'min(44vh, 380px)' : '55vh' }}>
                         {profile.avatar_url ? (
                             <div className="relative w-full h-full">
                                 <img
@@ -680,7 +707,7 @@ function PublicProfileInner() {
                             {isPortrait ? <button type="button" className="card-portrait-toggle flex h-9 w-12 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setPortraitExpanded(current => !current)} aria-label={portraitExpanded ? t('Show portrait') : t('Expand profile')} aria-expanded={portraitExpanded}><ChevronDown className={`h-5 w-5 ${portraitExpanded ? '' : 'rotate-180'}`} /></button> : <div className={`w-10 h-1 rounded-full ${isLightMode ? 'bg-zinc-300' : 'bg-white/20'}`} />}
                         </div>
 
-                        {!isVoyage && !isCny && <div className="card-language mb-5 flex justify-end"><UiLanguageSelect /></div>}
+                        {!isVoyage && !isCny && !isRocket && <div className="card-language mb-5 flex justify-end"><UiLanguageSelect /></div>}
 
                         {/* Profile Info */}
                         <div className="card-info text-center mb-8">
@@ -938,6 +965,12 @@ function PublicProfileInner() {
 
                         {/* Footer */}
                         <div className="mt-12 pb-8 text-center">
+                            {profile.event_badge && (
+                                <p data-event-badge className={`mx-auto mb-4 inline-flex max-w-full items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold tracking-wide ${isLightMode ? 'bg-zinc-900/[0.06] text-zinc-600' : 'bg-white/10 text-white/70'}`}>
+                                    <Sparkles className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">{profile.event_badge.label || t('{event} Edition', { event: profile.event_badge.name })}</span>
+                                </p>
+                            )}
                             <p className={`text-[10px] font-bold uppercase tracking-[0.2em] ${isLightMode ? 'text-zinc-300' : 'text-white/15'}`}>{t('Powered by Gentanala')}</p>
                         </div>
                     </motion.div>

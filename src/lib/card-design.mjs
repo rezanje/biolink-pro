@@ -11,6 +11,9 @@ export const CARD_TEMPLATES = [
     // company: hanya lewat tema perusahaan (companies.card_template), tidak
     // bisa dipilih perorangan.
     { id: 'cny', name: 'CNY', description: 'Forest-dark editorial profile for Candra Naya Lestari', company: true },
+    // event: hanya lewat tema event (events.card_template) selama periode
+    // kuncinya, tidak bisa dipilih perorangan.
+    { id: 'rocket', name: 'Rocket', description: 'Minimal red-and-white rocket edition', event: true },
 ]
 
 export const CARD_FONTS = [
@@ -57,8 +60,15 @@ export function isCompanyTemplate(value) {
     return CARD_TEMPLATES.some(template => template.id === value && template.company)
 }
 
-/** Template yang bisa dipilih perorangan di Appearance (tanpa template perusahaan). */
-export const PERSONAL_CARD_TEMPLATES = CARD_TEMPLATES.filter(template => !template.company)
+export function isEventTemplate(value) {
+    return CARD_TEMPLATES.some(template => template.id === value && template.event)
+}
+
+/** Template yang bisa dipilih perorangan di Appearance (tanpa template perusahaan/event). */
+export const PERSONAL_CARD_TEMPLATES = CARD_TEMPLATES.filter(template => !template.company && !template.event)
+
+/** Template yang bisa dipasang admin sebagai tema event (semua kecuali template perusahaan). */
+export const EVENT_CARD_TEMPLATES = CARD_TEMPLATES.filter(template => !template.company)
 
 export function isExclusiveTemplate(value) {
     return CARD_TEMPLATES.some(template => template.id === value && template.exclusive)
@@ -72,7 +82,7 @@ export function isExclusiveTemplate(value) {
 export function canUseCardTemplate(value, profile, now = Date.now()) {
     const template = cardTemplate(value)
     if (template === 'classic') return true
-    if (isCompanyTemplate(template)) return false
+    if (isCompanyTemplate(template) || isEventTemplate(template)) return false
     if (isExclusiveTemplate(template)) {
         return Array.isArray(profile?.unlocked_templates) && profile.unlocked_templates.includes(template)
     }
@@ -80,8 +90,21 @@ export function canUseCardTemplate(value, profile, now = Date.now()) {
 }
 
 /**
+ * Tema event (events.card_template) yang sedang dikunci untuk peserta, atau
+ * null. Terkunci hanya sampai events.theme_locked_until; setelahnya kartu
+ * kembali ke tema pilihan pemiliknya. Template perusahaan tidak bisa dipakai.
+ */
+export function lockedEventTemplate(event, now = Date.now()) {
+    if (!event?.card_template || !event.theme_locked_until) return null
+    if (!CARD_TEMPLATES.some(template => template.id === event.card_template && !template.company)) return null
+    return new Date(event.theme_locked_until).getTime() > now ? event.card_template : null
+}
+
+/**
  * Template kartu publik. Tema perusahaan (companyTemplate) selalu menang:
- * semua anggota perusahaan B2B tampil seragam.
+ * semua anggota perusahaan B2B tampil seragam. Tema event yang masih terkunci
+ * ikut lewat parameter yang sama (lihat lockedEventTemplate).
+ * @param {string | null | undefined} [companyTemplate]
  */
 export function publicCardTemplate(value, profile, now = Date.now(), companyTemplate = null) {
     if (companyTemplate && CARD_TEMPLATES.some(t => t.id === companyTemplate)) return companyTemplate
@@ -97,6 +120,7 @@ const TEMPLATE_PRESETS = {
     statement: { theme_mode: 'light', primary: '#16AE69', font_pair: 'condensed' },
     neon: { theme_mode: 'dark', primary: '#FF2E88', font_pair: 'bold' },
     cny: { theme_mode: 'dark', primary: '#D73A2B', font_pair: 'classic' },
+    rocket: { theme_mode: 'light', primary: '#C8102E', font_pair: 'editorial' },
 }
 
 export function cardThemeForTemplate(value, currentTheme) {

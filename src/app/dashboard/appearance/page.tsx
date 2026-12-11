@@ -16,11 +16,11 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import PublicCardPreview from '@/components/dashboard/PublicCardPreview'
 import ThemeCardPreview from '@/components/dashboard/ThemeCardPreview'
-import { CARD_TEMPLATES, PERSONAL_CARD_TEMPLATES, CARD_FONTS, CARD_COLORS, cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForTemplate, cardThemeForPreview, canUseCardTemplate, isExclusiveTemplate } from '@/lib/card-design.mjs'
+import { CARD_TEMPLATES, PERSONAL_CARD_TEMPLATES, CARD_FONTS, CARD_COLORS, cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForTemplate, cardThemeForPreview, canUseCardTemplate, isExclusiveTemplate, lockedEventTemplate } from '@/lib/card-design.mjs'
 import { useUiLanguage } from '@/components/UiLanguageProvider'
 
 export default function AppearancePage() {
-    const { t } = useUiLanguage()
+    const { t, locale } = useUiLanguage()
     const supabase = createClient()
     const [isLoading, setIsLoading] = useState(false)
     const [isSaved, setIsSaved] = useState(false)
@@ -34,6 +34,7 @@ export default function AppearancePage() {
     // Data hak tema: tier, masa berlaku, dan template eksklusif yang dibuka.
     // Tema perusahaan (B2B): kalau ada, kartu publik selalu memakai tema ini.
     const [companyTheme, setCompanyTheme] = useState<{ name: string; template: string } | null>(null)
+    const [eventTheme, setEventTheme] = useState<{ name: string; template: string; until: string } | null>(null)
     const [designAccess, setDesignAccess] = useState<{ tier?: string; subscription_valid_until?: string | null; unlocked_templates?: string[] }>({})
     const [previewSlug, setPreviewSlug] = useState('')
     const [previewExpanded, setPreviewExpanded] = useState(false)
@@ -89,6 +90,15 @@ export default function AppearancePage() {
                     const { data: company } = await supabase.from('companies').select('name, card_template').eq('id', profile.company_id).maybeSingle()
                     const template = CARD_TEMPLATES.find(option => option.id === company?.card_template)
                     if (company && template) setCompanyTheme({ name: company.name, template: template.name })
+                }
+                // Terpisah dari query utama: sebelum migrasi 031 kolom event_id belum ada,
+                // dan halaman ini tetap harus jalan.
+                const { data: eventLink } = await supabase.from('profiles').select('event_id').eq('user_id', user.id).maybeSingle()
+                if (eventLink?.event_id) {
+                    const { data: event } = await supabase.rpc('nfc_public_event', { p_id: eventLink.event_id })
+                    const locked = lockedEventTemplate(event)
+                    const template = CARD_TEMPLATES.find(option => option.id === locked)
+                    if (event && template) setEventTheme({ name: event.name, template: template.name, until: event.theme_locked_until })
                 }
                 if (profile.slug) {
                     sessionStorage.setItem(`gentanala_design_preview_${profile.slug}`, JSON.stringify({
@@ -260,6 +270,12 @@ export default function AppearancePage() {
                 <div role="status" className="mt-5 flex items-start gap-3 rounded-card bg-coral-soft p-5 text-coral-soft-ink">
                     <Palette className="mt-0.5 h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
                     <p className="text-[12.5px] leading-relaxed">{t('Your public card uses your company theme ({theme}) from {company}. Layout changes here apply only if your company removes its theme.', { theme: companyTheme.template, company: companyTheme.name })}</p>
+                </div>
+            )}
+            {!companyTheme && eventTheme && (
+                <div role="status" className="mt-5 flex items-start gap-3 rounded-card bg-coral-soft p-5 text-coral-soft-ink">
+                    <Palette className="mt-0.5 h-[18px] w-[18px] shrink-0" strokeWidth={1.8} />
+                    <p className="text-[12.5px] leading-relaxed">{t('Your card uses the {event} theme ({theme}) until {date}. After that, your own theme choice applies again.', { event: eventTheme.name, theme: eventTheme.template, date: new Date(eventTheme.until).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) })}</p>
                 </div>
             )}
             <section className="mt-5 rounded-card bg-surface p-5 shadow-card">
