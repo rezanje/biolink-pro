@@ -27,10 +27,19 @@ export function groupBatches(serials) {
     }
     const batches = [...map.values()]
     for (const b of batches) {
-        b.serials.sort((a, z) => a.serial_uuid.localeCompare(z.serial_uuid))
+        // Serial satu paket (bundle_id sama) diletakkan berdampingan supaya
+        // tag-nya bisa dipasangkan ke barang yang sama.
+        const groupKey = s => s.bundle_id || s.serial_uuid
+        b.serials.sort((a, z) => groupKey(a).localeCompare(groupKey(z))
+            || (a.device_type_id || '').localeCompare(z.device_type_id || '')
+            || a.serial_uuid.localeCompare(z.serial_uuid))
         b.total = b.serials.length
         b.written = b.serials.filter(s => s.nfc_written_at).length
         b.device_type_ids = [...new Set(b.serials.map(s => s.device_type_id || ''))]
+        const bundles = [...new Set(b.serials.map(s => s.bundle_id).filter(Boolean))]
+        b.packages = bundles.length
+        b.packageNo = Object.fromEntries(bundles.map((id, i) => [id, i + 1]))
+        b.unique = new Set(b.serials.map(s => s.serial_uuid.toLowerCase())).size
     }
     return batches.sort((a, z) => new Date(z.created_at).getTime() - new Date(a.created_at).getTime())
 }

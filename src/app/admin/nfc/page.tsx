@@ -39,10 +39,14 @@ type Serial = {
     is_claimed: boolean
     nfc_written_at?: string | null
 }
-type Batch = { key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[] }
+type Batch = {
+    key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[]
+    packages: number; packageNo: Record<string, number>; unique: number
+}
 type ItemStatus = 'pending' | 'done' | 'error'
-type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string }
+type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string; label?: string }
 type Flash = { tone: 'ok' | 'warn' | 'err' | 'info'; text: string }
+type Mode = 'write' | 'copy' | 'read'
 
 const PILL = 'inline-flex items-center gap-2 rounded-full bg-surface px-4 py-2.5 text-[12.5px] font-medium text-ink shadow-row transition-colors hover:bg-white disabled:opacity-50'
 const shortId = (uuid: string) => uuid.slice(0, 8)
@@ -63,6 +67,21 @@ function beep(ok: boolean) {
     } catch {
         // tanpa suara pun tetap jalan
     }
+}
+// Salin teks; cadangan execCommand untuk browser lama / tanpa izin clipboard.
+function copyText(text: string): Promise<void> {
+    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text)
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    ta.setSelectionRange(0, text.length)
+    const ok = document.execCommand('copy')
+    ta.remove()
+    return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'))
 }
 const buzz = (pattern: number | number[]) => { try { navigator.vibrate?.(pattern) } catch { /* abaikan */ } }
 
@@ -85,7 +104,7 @@ export default function NfcWriterPage() {
     const [origin, setOrigin] = useState('')
     const [nfcSupport, setNfcSupport] = useState<'checking' | 'ok' | 'no-api' | 'insecure'>('checking')
 
-    const [mode, setMode] = useState<'write' | 'read'>('write')
+    const [mode, setMode] = useState<Mode>('write')
     const [batchKey, setBatchKey] = useState('')
     const [deviceFilter, setDeviceFilter] = useState('')
     const [skipWritten, setSkipWritten] = useState(true)
@@ -98,6 +117,7 @@ export default function NfcWriterPage() {
     const [busy, setBusy] = useState(false)
     const [flash, setFlash] = useState<Flash | null>(null)
     const [copied, setCopied] = useState(false)
+    const [copyFlash, setCopyFlash] = useState<Flash | null>(null)
     const [lastRead, setLastRead] = useState<{ uid: string | null; contents: string[]; at: number } | null>(null)
     // Naik tiap kali data dimuat ulang dari server; status "sudah ditulis" dari
     // sesi yang sedang berjalan tidak boleh menyusun ulang antrean.
@@ -113,7 +133,7 @@ export default function NfcWriterPage() {
     const readerRef = useRef<NdefReaderLike | null>(null)
     const abortRef = useRef<AbortController | null>(null)
     const wakeRef = useRef<{ release: () => Promise<void> } | null>(null)
-    const modeRef = useRef<'write' | 'read'>('write')
+    const modeRef = useRef<Mode>('write')
     const knownRef = useRef<Set<string>>(new Set())
     const currentItemRef = useRef<HTMLLIElement | null>(null)
 
@@ -149,6 +169,8 @@ export default function NfcWriterPage() {
         setOrigin(window.location.origin)
         if (!window.isSecureContext) setNfcSupport('insecure')
         else setNfcSupport('NDEFReader' in window ? 'ok' : 'no-api')
+        // iPhone / browser tanpa Web NFC: langsung ke mode salin link.
+        if (!window.isSecureContext || !('NDEFReader' in window)) setMode('copy')
         void load()
     }, [load])
 
@@ -163,6 +185,11 @@ export default function NfcWriterPage() {
     const batch = batches.find(b => b.key === batchKey) || null
 
     const deviceLabel = (id: string | null) => (id ? deviceNames.get(id) || 'Device' : 'Tanpa device')
+    // "Paket 3 · Kartu Nama" untuk serial hasil generate berpasangan.
+    const packageLabel = (s: Serial) => {
+        const no = s.bundle_id && batch ? batch.packageNo[s.bundle_id] : null
+        return no ? `Paket ${no} · ${deviceLabel(s.device_type_id)}` : ''
+    }
 
     // Susun ulang antrean saat pilihan berubah (tidak saat sesi berjalan).
     useEffect(() => {
@@ -170,12 +197,12 @@ export default function NfcWriterPage() {
         const list = (batch?.serials || [])
             .filter(s => !deviceFilter || (s.device_type_id || '') === deviceFilter)
             .filter(s => !skipWritten || !s.nfc_written_at)
-        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending' }))
+        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending', label: packageLabel(s) }))
         setQueueBoth(q)
         setCurrentBoth(q.length ? 0 : -1)
         setFlash(null)
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [batchKey, deviceFilter, skipWritten, origin, loadVersion, includeClaimed])
+    }, [batchKey, deviceFilter, skipWritten, origin, loadVersion, includeClaimed, mode])
 
     useEffect(() => {
         currentItemRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -298,6 +325,58 @@ export default function NfcWriterPage() {
     const handleTagRef = useRef(handleTag)
     handleTagRef.current = handleTag
 
+    // ─── Mode salin link (iPhone) ───
+    const setWrittenLocal = (id: string, value: string | null) =>
+        setSerials(prev => prev.map(s => (s.id === id ? { ...s, nfc_written_at: value } : s)))
+
+    const saveCopied = async (s: Serial, reset: boolean) => {
+        try {
+            const res = await fetch('/api/admin/serials/nfc', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(reset ? { serial_id: s.id, reset: true } : { serial_id: s.id }),
+            })
+            if (!res.ok) throw new Error()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    const copyLink = async (s: Serial, n: number, again = false) => {
+        if (s.nfc_written_at && !again) {
+            setCopyFlash({ tone: 'warn', text: `Link #${n} sudah disalin sebelumnya. Pakai "Salin lagi" kalau memang perlu.` })
+            return
+        }
+        try {
+            // Harus dipanggil langsung dari tap (aturan clipboard Safari).
+            await copyText(tapUrl(origin, s.serial_uuid))
+        } catch {
+            setCopyFlash({ tone: 'err', text: 'Gagal menyalin ke clipboard. Coba tap lagi.' })
+            return
+        }
+        buzz(40)
+        if (again) {
+            setCopyFlash({ tone: 'ok', text: `Link #${n} disalin lagi.` })
+            return
+        }
+        setWrittenLocal(s.id, new Date().toISOString())
+        setCopyFlash({ tone: 'ok', text: `✓ Link #${n} tersalin. Tempel di app NFC, lalu kembali dan tap link berikutnya.` })
+        if (!(await saveCopied(s, false)) && tracking) {
+            setCopyFlash({ tone: 'warn', text: `Link #${n} tersalin, tapi tanda coret gagal disimpan ke server (cek koneksi).` })
+        }
+    }
+
+    const uncopyLink = async (s: Serial, n: number) => {
+        const prev = s.nfc_written_at || null
+        setWrittenLocal(s.id, null)
+        if (await saveCopied(s, true) || !tracking) setCopyFlash({ tone: 'info', text: `Coretan link #${n} dibatalkan.` })
+        else {
+            setWrittenLocal(s.id, prev)
+            setCopyFlash({ tone: 'err', text: 'Gagal membatalkan coretan. Coba lagi.' })
+        }
+    }
+
     // ─── Mulai / berhenti sesi NFC ───
     const start = async (forMode: 'write' | 'read') => {
         if (!window.NDEFReader) return
@@ -336,7 +415,7 @@ export default function NfcWriterPage() {
 
     useEffect(() => () => { abortRef.current?.abort() }, [])
 
-    const switchMode = async (m: 'write' | 'read') => {
+    const switchMode = async (m: Mode) => {
         if (running) await stop(false)
         setMode(m)
         setFlash(null)
@@ -379,16 +458,20 @@ export default function NfcWriterPage() {
 
                 <header className="mt-6">
                     <h1 className="flex items-center gap-2 text-[26px] font-semibold tracking-[-0.03em]"><Nfc className="h-6 w-6" strokeWidth={1.8} /> Tulis NFC</h1>
-                    <p className="mt-1.5 text-[13px] text-ink-2">Tekan Mulai sekali, lalu tempel kartu/jam satu per satu. Link berikutnya otomatis disiapkan.</p>
+                    <p className="mt-1.5 text-[13px] text-ink-2">
+                        {mode === 'copy'
+                            ? 'Tap satu link untuk menyalinnya, lalu tulis lewat app NFC di iPhone. Link yang sudah disalin otomatis dicoret.'
+                            : 'Tekan Mulai sekali, lalu tempel kartu/jam satu per satu. Link berikutnya otomatis disiapkan.'}
+                    </p>
                 </header>
 
                 {/* Dukungan perangkat */}
-                {nfcSupport !== 'ok' && nfcSupport !== 'checking' && (
+                {mode !== 'copy' && nfcSupport !== 'ok' && nfcSupport !== 'checking' && (
                     <div role="alert" className="mt-5 rounded-card-sm bg-coral-soft px-4 py-3.5 text-[12.5px] leading-relaxed text-coral-soft-ink">
                         <p className="flex items-center gap-2 font-semibold"><Smartphone className="h-4 w-4" strokeWidth={1.8} /> NFC web tidak tersedia di browser ini</p>
                         {nfcSupport === 'insecure'
                             ? <p className="mt-1">Halaman harus dibuka lewat HTTPS.</p>
-                            : <p className="mt-1">Fitur ini memakai Web NFC yang <b>hanya didukung Chrome di HP Android</b>. Safari/Chrome di iPhone tidak mengizinkan web menulis NFC. Buka halaman ini di HP Android dengan Chrome, atau pakai tombol &quot;Salin semua link&quot; di bawah.</p>}
+                            : <p className="mt-1">Fitur ini memakai Web NFC yang <b>hanya didukung Chrome di HP Android</b>. Safari/Chrome di iPhone tidak mengizinkan web menulis NFC. Buka halaman ini di HP Android dengan Chrome, atau pakai mode <b>Salin link</b>.</p>}
                     </div>
                 )}
 
@@ -399,10 +482,10 @@ export default function NfcWriterPage() {
                 )}
 
                 {/* Mode */}
-                <div className="mt-6 grid grid-cols-2 gap-1 rounded-full bg-fill-subtle p-1">
-                    {([['write', 'Tulis massal'], ['read', 'Baca tag']] as const).map(([m, label]) => (
+                <div className="mt-6 grid grid-cols-3 gap-1 rounded-full bg-fill-subtle p-1">
+                    {([['write', 'Tulis (Android)'], ['copy', 'Salin link'], ['read', 'Baca tag']] as const).map(([m, label]) => (
                         <button key={m} onClick={() => void switchMode(m)}
-                            className={`rounded-full px-4 py-2.5 text-[13px] font-medium transition-colors ${mode === m ? 'bg-ink text-white' : 'text-ink-2 hover:text-ink'}`}>
+                            className={`rounded-full px-2 py-2.5 text-[12.5px] font-medium transition-colors ${mode === m ? 'bg-ink text-white' : 'text-ink-2 hover:text-ink'}`}>
                             {label}
                         </button>
                     ))}
@@ -410,7 +493,7 @@ export default function NfcWriterPage() {
 
                 {loadError && <p role="alert" className="mt-4 rounded-row bg-coral-soft px-4 py-3 text-[12.5px] text-coral-soft-ink">{loadError}</p>}
 
-                {mode === 'write' ? (
+                {mode !== 'read' ? (
                     <>
                         {/* Pilihan batch */}
                         <section className="mt-5 rounded-card-sm bg-surface p-4 shadow-row">
@@ -420,7 +503,7 @@ export default function NfcWriterPage() {
                                 {batches.length === 0 && <option value="">{loading ? 'Memuat…' : 'Belum ada serial'}</option>}
                                 {batches.map(b => (
                                     <option key={b.key} value={b.key}>
-                                        {fmtDate(b.created_at)} · {b.total} serial · {b.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}{tracking ? ` · ${b.written}/${b.total} ditulis` : ''}
+                                        {fmtDate(b.created_at)} · {b.packages ? `${b.packages} paket (${b.total} link)` : `${b.total} link`} · {b.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}{tracking ? ` · ${b.written}/${b.total} ditulis` : ''}
                                     </option>
                                 ))}
                             </select>
@@ -436,12 +519,25 @@ export default function NfcWriterPage() {
                                 </>
                             )}
 
+                            {batch && (
+                                <div className="mt-3 space-y-1.5 rounded-xl bg-fill-subtle px-3.5 py-3 text-[12.5px] leading-relaxed">
+                                    {batch.unique === batch.total
+                                        ? <p className="flex items-center gap-2 font-medium text-success-soft-ink"><CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2} /> Semua {batch.total} link unik, tidak ada yang dobel.</p>
+                                        : <p className="flex items-center gap-2 font-medium text-coral-soft-ink"><AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} /> Ada {batch.total - batch.unique} link dobel di batch ini. Jangan ditulis dulu, hubungi developer.</p>}
+                                    {batch.packages > 0 && (
+                                        <p className="text-ink-2">
+                                            Batch ini dibuat sebagai <b className="text-ink">{batch.packages} paket</b>, jadi jumlah linknya {batch.total}: tiap paket berisi {Math.round(batch.total / batch.packages)} link berbeda ({batch.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}) untuk pelanggan yang sama. Link satu paket ditaruh berurutan, tulis keduanya ke barang dalam satu paket.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
                             <div className="mt-3 space-y-2 text-[12.5px]">
-                                {tracking && (
+                                {tracking && mode === 'write' && (
                                     <label className="flex items-center gap-2"><input type="checkbox" checked={skipWritten} disabled={running} onChange={e => setSkipWritten(e.target.checked)} /> Lewati yang sudah pernah ditulis</label>
                                 )}
                                 <label className="flex items-center gap-2"><input type="checkbox" checked={includeClaimed} disabled={running} onChange={e => { setIncludeClaimed(e.target.checked); setBatchKey('') }} /> Tampilkan juga serial yang sudah diaktifkan</label>
-                                <label className="flex items-center gap-2"><input type="checkbox" checked={overwriteForeign} onChange={e => setOverwriteForeign(e.target.checked)} /> Timpa tag yang berisi data lain (bukan link Gentanala)</label>
+                                {mode === 'write' && <label className="flex items-center gap-2"><input type="checkbox" checked={overwriteForeign} onChange={e => setOverwriteForeign(e.target.checked)} /> Timpa tag yang berisi data lain (bukan link Gentanala)</label>}
                             </div>
 
                             <p className={`mt-3 break-all text-[11.5px] ${isRiskyOrigin ? 'font-semibold text-coral-soft-ink' : 'text-ink-3'}`}>
@@ -450,6 +546,16 @@ export default function NfcWriterPage() {
                             </p>
                         </section>
 
+                        {mode === 'copy' ? (
+                            <CopyList
+                                serials={(batch?.serials || []).filter(s => !deviceFilter || (s.device_type_id || '') === deviceFilter)}
+                                origin={origin}
+                                flash={copyFlash}
+                                onCopy={copyLink}
+                                onUncopy={uncopyLink}
+                                labelFor={packageLabel}
+                            />
+                        ) : (<>
                         {/* Panel sesi */}
                         <section className={`mt-4 rounded-card-sm p-5 shadow-row ${running ? 'bg-ink text-white' : 'bg-surface'}`}>
                             <div className="flex items-baseline justify-between">
@@ -520,6 +626,7 @@ export default function NfcWriterPage() {
                                                 ? <XCircle className="h-4 w-4 shrink-0 text-coral" strokeWidth={2} />
                                                 : <Circle className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={1.8} />}
                                         <span className="min-w-0 flex-1">
+                                            {it.label && <span className="block text-[11px] font-medium text-ink-2">{it.label}</span>}
                                             <span className="block truncate font-mono text-[11.5px]">{it.serial_uuid}</span>
                                             {it.note && <span className="block text-[11px] text-ink-2">{it.note}</span>}
                                         </span>
@@ -537,6 +644,7 @@ export default function NfcWriterPage() {
                                 <li>Kalau gagal, tempel ulang tag yang sama — antrean tidak maju sampai berhasil.</li>
                             </ul>
                         </details>
+                        </>)}
                     </>
                 ) : (
                     // ─── Mode baca ───
@@ -584,5 +692,82 @@ function ReadResult({ read, serials, deviceLabel, dark }: {
                 <a href={read.contents[0]} target="_blank" rel="noreferrer" className="inline-block underline">Buka link</a>
             )}
         </div>
+    )
+}
+
+function CopyList({ serials, origin, flash, onCopy, onUncopy, labelFor }: {
+    serials: Serial[]
+    origin: string
+    flash: Flash | null
+    onCopy: (s: Serial, n: number, again?: boolean) => void
+    onUncopy: (s: Serial, n: number) => void
+    labelFor: (s: Serial) => string
+}) {
+    const done = serials.filter(s => s.nfc_written_at).length
+    const nextIndex = serials.findIndex(s => !s.nfc_written_at)
+    const nextRef = useRef<HTMLLIElement | null>(null)
+    useEffect(() => {
+        nextRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, [nextIndex])
+
+    if (serials.length === 0) {
+        return <p className="mt-4 rounded-card-sm bg-surface p-5 text-center text-[13px] text-ink-2 shadow-row">Tidak ada serial di batch ini.</p>
+    }
+    return (
+        <>
+            <section className="sticky top-0 z-10 mt-4 rounded-card-sm bg-surface p-4 shadow-row">
+                <div className="flex items-baseline justify-between">
+                    <p className="text-[13px] font-semibold">{done} / {serials.length} tersalin</p>
+                    {nextIndex >= 0 ? <p className="text-[12px] text-ink-2">Berikutnya: #{nextIndex + 1}</p> : <p className="text-[12px] font-medium text-success-soft-ink">Semua sudah disalin</p>}
+                </div>
+                <div className="mt-2 h-2 overflow-hidden rounded-full bg-fill-subtle">
+                    <div className="h-full rounded-full bg-success-soft-ink transition-all" style={{ width: `${(done / serials.length) * 100}%` }} />
+                </div>
+                {flash && (
+                    <p role="status" className={`mt-3 rounded-xl px-3.5 py-2.5 text-[13px] ${{
+                        ok: 'bg-success-soft text-success-soft-ink',
+                        warn: 'bg-butter/60 text-ink',
+                        err: 'bg-coral-soft text-coral-soft-ink',
+                        info: 'bg-fill-subtle text-ink-2',
+                    }[flash.tone]}`}>{flash.text}</p>
+                )}
+            </section>
+
+            <ol className="mt-3 space-y-2">
+                {serials.map((s, i) => {
+                    const n = i + 1
+                    const isDone = Boolean(s.nfc_written_at)
+                    const isNext = i === nextIndex
+                    const url = tapUrl(origin, s.serial_uuid)
+                    return (
+                        <li key={s.id} ref={isNext ? nextRef : undefined}
+                            className={`rounded-card-sm shadow-row transition-colors ${isDone ? 'bg-fill-subtle' : 'bg-surface'} ${isNext ? 'ring-2 ring-ink' : ''}`}>
+                            <button type="button" onClick={() => onCopy(s, n)} aria-label={`Salin link nomor ${n}`}
+                                className="flex w-full items-center gap-4 px-4 py-4 text-left active:scale-[0.99]">
+                                <span className={`w-12 shrink-0 text-[26px] font-semibold tracking-[-0.03em] ${isDone ? 'text-ink-3 line-through' : ''}`}>{n}</span>
+                                <span className="min-w-0 flex-1">
+                                    {labelFor(s) && <span className={`mb-1 block text-[12.5px] font-semibold ${isDone ? 'text-ink-3' : 'text-ink'}`}>{labelFor(s)}</span>}
+                                    <span className={`block break-all font-mono text-[14px] leading-snug ${isDone ? 'text-ink-3 line-through' : 'text-ink'}`}>
+                                        {url.replace(/^https?:\/\//, '')}
+                                    </span>
+                                    <span className="mt-1 block text-[12px] text-ink-2">
+                                        {isDone ? 'Sudah disalin' : isNext ? 'Tap untuk salin' : 'Belum disalin'}
+                                    </span>
+                                </span>
+                                {isDone
+                                    ? <CheckCircle2 className="h-7 w-7 shrink-0 text-success-soft-ink" strokeWidth={2} />
+                                    : <Copy className="h-6 w-6 shrink-0 text-ink-2" strokeWidth={1.8} />}
+                            </button>
+                            {isDone && (
+                                <div className="flex justify-end gap-2 px-4 pb-3">
+                                    <button type="button" onClick={() => onCopy(s, n, true)} className="rounded-full bg-surface px-3.5 py-2 text-[12px] font-medium text-ink shadow-row">Salin lagi</button>
+                                    <button type="button" onClick={() => onUncopy(s, n)} className="rounded-full bg-surface px-3.5 py-2 text-[12px] font-medium text-ink-2 shadow-row">Batal coret</button>
+                                </div>
+                            )}
+                        </li>
+                    )
+                })}
+            </ol>
+        </>
     )
 }
