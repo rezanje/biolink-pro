@@ -1,33 +1,37 @@
-# Dijalankan di VPS dari folder /opt/biolink-pro (file ini disalin oleh workflow deploy).
-# Nilai ${...} diambil dari file .env di folder yang sama (contoh: deploy/env.example).
+# Project Docker Manager di VPS: biolink-pro (/docker/biolink-pro/).
+# Pola sama dengan gentanala-erp: Traefik jalan dengan network_mode: host dan
+# provider Docker, jadi container cukup di network default project-nya
+# (biolink-pro_default) tanpa membuka port ke host.
+# Variabel di .env (environment project di Docker Manager), contoh: deploy/env.example.
+
+name: biolink-pro
+
 services:
   biolink:
     image: ${BIOLINK_IMAGE:-ghcr.io/rezanje/biolink-pro:latest}
-    container_name: biolink-pro
-    restart: unless-stopped
+    pull_policy: always
     env_file: .env
     environment:
       APP_ENV: production
+    restart: unless-stopped
     # Batas supaya lonjakan traffic biolink tidak menghabiskan resource ERP, website dan AI agent.
-    cpus: ${BIOLINK_CPUS:-1.0}
-    mem_limit: ${BIOLINK_MEMORY:-1g}
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
-    networks:
-      - traefik
     labels:
       - traefik.enable=true
-      - traefik.docker.network=${TRAEFIK_NETWORK}
-      - traefik.http.routers.biolink.rule=Host(`${BIOLINK_DOMAIN}`)
-      - traefik.http.routers.biolink.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.biolink.tls=true
-      - traefik.http.routers.biolink.tls.certresolver=${TRAEFIK_CERTRESOLVER}
-      - traefik.http.services.biolink.loadbalancer.server.port=3000
-
-networks:
-  traefik:
-    external: true
-    name: ${TRAEFIK_NETWORK}
+      - traefik.docker.network=biolink-pro_default
+      - traefik.http.routers.biolink-pro.rule=Host(`${BIOLINK_DOMAIN}`)
+      - traefik.http.routers.biolink-pro.entrypoints=websecure
+      - traefik.http.routers.biolink-pro.tls=true
+      - traefik.http.routers.biolink-pro.tls.certresolver=letsencrypt
+      - traefik.http.routers.biolink-pro.service=biolink-pro
+      - traefik.http.services.biolink-pro.loadbalancer.server.port=3000
