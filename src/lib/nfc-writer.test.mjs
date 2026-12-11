@@ -73,3 +73,17 @@ test('nextPending walks forward then wraps around', () => {
     assert.equal(nextPending([{ status: 'pending' }, { status: 'done' }], 1), 0)
     assert.equal(nextPending([{ status: 'done' }], 0), -1)
 })
+
+test('groupBatches keeps bundle pairs together and numbers packages', () => {
+    const t = '2026-12-11T10:00:00.000+00:00'
+    const [b] = groupBatches([
+        { serial_uuid: C, created_at: t, device_type_id: 'watch', bundle_id: 'p1' },
+        { serial_uuid: B, created_at: t, device_type_id: 'card', bundle_id: 'p2' },
+        { serial_uuid: A, created_at: t, device_type_id: 'card', bundle_id: 'p1' },
+        { serial_uuid: '44444444-4444-4444-8444-444444444444', created_at: t, device_type_id: 'watch', bundle_id: 'p2' },
+    ])
+    assert.deepEqual(b.serials.map(s => s.bundle_id), ['p1', 'p1', 'p2', 'p2'])
+    assert.equal(b.packages, 2)
+    assert.equal(b.packageNo.p2, 2)
+    assert.equal(b.unique, 4)
+})

@@ -39,9 +39,12 @@ type Serial = {
     is_claimed: boolean
     nfc_written_at?: string | null
 }
-type Batch = { key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[] }
+type Batch = {
+    key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[]
+    packages: number; packageNo: Record<string, number>; unique: number
+}
 type ItemStatus = 'pending' | 'done' | 'error'
-type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string }
+type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string; label?: string }
 type Flash = { tone: 'ok' | 'warn' | 'err' | 'info'; text: string }
 type Mode = 'write' | 'copy' | 'read'
 
@@ -182,6 +185,11 @@ export default function NfcWriterPage() {
     const batch = batches.find(b => b.key === batchKey) || null
 
     const deviceLabel = (id: string | null) => (id ? deviceNames.get(id) || 'Device' : 'Tanpa device')
+    // "Paket 3 · Kartu Nama" untuk serial hasil generate berpasangan.
+    const packageLabel = (s: Serial) => {
+        const no = s.bundle_id && batch ? batch.packageNo[s.bundle_id] : null
+        return no ? `Paket ${no} · ${deviceLabel(s.device_type_id)}` : ''
+    }
 
     // Susun ulang antrean saat pilihan berubah (tidak saat sesi berjalan).
     useEffect(() => {
@@ -189,7 +197,7 @@ export default function NfcWriterPage() {
         const list = (batch?.serials || [])
             .filter(s => !deviceFilter || (s.device_type_id || '') === deviceFilter)
             .filter(s => !skipWritten || !s.nfc_written_at)
-        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending' }))
+        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending', label: packageLabel(s) }))
         setQueueBoth(q)
         setCurrentBoth(q.length ? 0 : -1)
         setFlash(null)
@@ -495,7 +503,7 @@ export default function NfcWriterPage() {
                                 {batches.length === 0 && <option value="">{loading ? 'Memuat…' : 'Belum ada serial'}</option>}
                                 {batches.map(b => (
                                     <option key={b.key} value={b.key}>
-                                        {fmtDate(b.created_at)} · {b.total} serial · {b.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}{tracking ? ` · ${b.written}/${b.total} ditulis` : ''}
+                                        {fmtDate(b.created_at)} · {b.packages ? `${b.packages} paket (${b.total} link)` : `${b.total} link`} · {b.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}{tracking ? ` · ${b.written}/${b.total} ditulis` : ''}
                                     </option>
                                 ))}
                             </select>
@@ -509,6 +517,19 @@ export default function NfcWriterPage() {
                                         {batch.device_type_ids.map(id => <option key={id} value={id}>{deviceLabel(id || null)}</option>)}
                                     </select>
                                 </>
+                            )}
+
+                            {batch && (
+                                <div className="mt-3 space-y-1.5 rounded-xl bg-fill-subtle px-3.5 py-3 text-[12.5px] leading-relaxed">
+                                    {batch.unique === batch.total
+                                        ? <p className="flex items-center gap-2 font-medium text-success-soft-ink"><CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2} /> Semua {batch.total} link unik, tidak ada yang dobel.</p>
+                                        : <p className="flex items-center gap-2 font-medium text-coral-soft-ink"><AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={2} /> Ada {batch.total - batch.unique} link dobel di batch ini. Jangan ditulis dulu, hubungi developer.</p>}
+                                    {batch.packages > 0 && (
+                                        <p className="text-ink-2">
+                                            Batch ini dibuat sebagai <b className="text-ink">{batch.packages} paket</b>, jadi jumlah linknya {batch.total}: tiap paket berisi {Math.round(batch.total / batch.packages)} link berbeda ({batch.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}) untuk pelanggan yang sama. Link satu paket ditaruh berurutan, tulis keduanya ke barang dalam satu paket.
+                                        </p>
+                                    )}
+                                </div>
                             )}
 
                             <div className="mt-3 space-y-2 text-[12.5px]">
@@ -532,6 +553,7 @@ export default function NfcWriterPage() {
                                 flash={copyFlash}
                                 onCopy={copyLink}
                                 onUncopy={uncopyLink}
+                                labelFor={packageLabel}
                             />
                         ) : (<>
                         {/* Panel sesi */}
@@ -604,6 +626,7 @@ export default function NfcWriterPage() {
                                                 ? <XCircle className="h-4 w-4 shrink-0 text-coral" strokeWidth={2} />
                                                 : <Circle className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={1.8} />}
                                         <span className="min-w-0 flex-1">
+                                            {it.label && <span className="block text-[11px] font-medium text-ink-2">{it.label}</span>}
                                             <span className="block truncate font-mono text-[11.5px]">{it.serial_uuid}</span>
                                             {it.note && <span className="block text-[11px] text-ink-2">{it.note}</span>}
                                         </span>
@@ -672,12 +695,13 @@ function ReadResult({ read, serials, deviceLabel, dark }: {
     )
 }
 
-function CopyList({ serials, origin, flash, onCopy, onUncopy }: {
+function CopyList({ serials, origin, flash, onCopy, onUncopy, labelFor }: {
     serials: Serial[]
     origin: string
     flash: Flash | null
     onCopy: (s: Serial, n: number, again?: boolean) => void
     onUncopy: (s: Serial, n: number) => void
+    labelFor: (s: Serial) => string
 }) {
     const done = serials.filter(s => s.nfc_written_at).length
     const nextIndex = serials.findIndex(s => !s.nfc_written_at)
@@ -722,6 +746,7 @@ function CopyList({ serials, origin, flash, onCopy, onUncopy }: {
                                 className="flex w-full items-center gap-4 px-4 py-4 text-left active:scale-[0.99]">
                                 <span className={`w-12 shrink-0 text-[26px] font-semibold tracking-[-0.03em] ${isDone ? 'text-ink-3 line-through' : ''}`}>{n}</span>
                                 <span className="min-w-0 flex-1">
+                                    {labelFor(s) && <span className={`mb-1 block text-[12.5px] font-semibold ${isDone ? 'text-ink-3' : 'text-ink'}`}>{labelFor(s)}</span>}
                                     <span className={`block break-all font-mono text-[14px] leading-snug ${isDone ? 'text-ink-3 line-through' : 'text-ink'}`}>
                                         {url.replace(/^https?:\/\//, '')}
                                     </span>
