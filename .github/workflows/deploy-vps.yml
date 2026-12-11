@@ -21,7 +21,8 @@ concurrency:
 env:
   IMAGE: ghcr.io/${{ github.repository }}
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://damgyhadhnirwabekbvs.supabase.co' }}
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || '' }}
+  # Anon key memang publik (role anon, dilindungi RLS) dan sudah terkirim ke browser.
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRhbWd5aGFkaG5pcndhYmVrYnZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA1NTQwOTcsImV4cCI6MjA4NjEzMDA5N30.M3cBiR4wjU-dxfWRiofB2JKCLun2N2Lpv8iScPVoV1g' }}
   NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://new.gentanala.com' }}
   NEXT_PUBLIC_ENABLE_AI_AVATAR: ${{ vars.NEXT_PUBLIC_ENABLE_AI_AVATAR || '' }}
 
