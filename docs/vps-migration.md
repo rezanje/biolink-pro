@@ -16,16 +16,31 @@ User ──► my.gentanala.com (A record → IP VPS)
    Supabase Cloud (DB, login, storage)
 ```
 
-## Cara kerja
+## Cara kerja (deploy otomatis)
 
-1. Push ke `main` → GitHub Actions (`.github/workflows/deploy-vps.yml`)
+1. Push / merge ke `main` → GitHub Actions (`.github/workflows/deploy-vps.yml`)
    membangun image dan menyimpannya di `ghcr.io/rezanje/biolink-pro`
-   (`:latest` dan `:<commit>`). Build tidak memakai CPU VPS.
-2. Di VPS, project **biolink-pro** di Hostinger Docker Manager
-   (`/docker/biolink-pro/`) menjalankan `deploy/docker-compose.yml`.
-   "Update" project = tarik `:latest` lalu jalankan ulang container.
-3. Traefik (project `traefik`) membaca label container dan mengarahkan
-   domain di label router ke port 3000, sama seperti `gentanala-erp`.
+   (`:<commit>` dan `:latest`). Build tidak memakai CPU VPS. Repo publik,
+   jadi menit build GitHub Actions gratis.
+2. Job `deploy` memanggil Hostinger API (`POST …/docker/biolink-pro/update`)
+   dengan secret `HOSTINGER_API_TOKEN`: project menarik `:latest` dan
+   menjalankan ulang container, lalu workflow menunggu sampai `healthy`.
+   Kalau gagal, run di tab Actions merah dan menunjuk ke log hPanel.
+3. Project **biolink-pro** di Hostinger Docker Manager (`/docker/biolink-pro/`)
+   memakai `deploy/docker-compose.yml`. Traefik (project `traefik`) membaca
+   label container dan mengarahkan domain di label router ke port 3000, sama
+   seperti `gentanala-erp`.
+
+Total dari push sampai live sekitar 5 menit. Hanya `main` yang membuat
+`:latest`; branch lain tidak pernah live. Deploy manual tetap bisa: tombol
+Deploy di hPanel, atau Actions → Deploy ke VPS → Run workflow (di `main`).
+
+### API token Hostinger
+
+hPanel → profil → Account information → API → New token (beri masa berlaku),
+simpan sebagai repository secret `HOSTINGER_API_TOKEN`. Token punya akses
+penuh ke akun Hostinger: jangan taruh di tempat lain, perpanjang sebelum
+kedaluwarsa (kalau kedaluwarsa, job deploy gagal dengan 401).
 
 ## Environment
 

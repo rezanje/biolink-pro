@@ -1,25 +1,30 @@
-name: Build image VPS
+name: Deploy ke VPS
 
-# Membangun image Docker di GitHub (bukan di VPS, supaya CPU VPS aman) dan
-# menyimpannya di GitHub Container Registry. VPS (project biolink-pro di
-# Hostinger Docker Manager) menarik ghcr.io/rezanje/biolink-pro:latest
-# setiap kali project di-update.
+# Push ke main → build image Docker di GitHub (bukan di VPS, supaya CPU VPS
+# aman) → simpan di GitHub Container Registry sebagai :<commit> dan :latest →
+# minta Hostinger meng-update project biolink-pro (tarik :latest, jalankan
+# ulang) → tunggu container sehat.
+# Langkah deploy butuh secret HOSTINGER_API_TOKEN; tanpa itu hanya build.
+# Branch lain (lewat workflow_dispatch) hanya dapat tag :<commit>, tidak live.
 #
 # NEXT_PUBLIC_* ditanam saat build. Nilainya publik (ikut terkirim ke browser);
 # bisa ditimpa lewat repository variables dengan nama yang sama.
 
 on:
   push:
-    branches: [main, claude/magical-lovelace-4tpf5g]
+    branches: [main]
     paths-ignore: ['docs/**', '**/*.md', 'deploy/**']
   workflow_dispatch:
 
 concurrency:
-  group: build-vps-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy-vps-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
+  HOSTINGER_VM_ID: '1990733'
+  HOSTINGER_PROJECT: biolink-pro
   NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://damgyhadhnirwabekbvs.supabase.co' }}
   # Anon key memang publik (role anon, dilindungi RLS) dan sudah terkirim ke browser.
   NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRhbWd5aGFkaG5pcndhYmVrYnZzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzA1NTQwOTcsImV4cCI6MjA4NjEzMDA5N30.M3cBiR4wjU-dxfWRiofB2JKCLun2N2Lpv8iScPVoV1g' }}
@@ -60,7 +65,7 @@ jobs:
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+            ${{ env.IS_MAIN == 'true' && format('{0}:latest', env.IMAGE) || '' }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           build-args: |
             NEXT_PUBLIC_SUPABASE_URL=${{ env.NEXT_PUBLIC_SUPABASE_URL }}
@@ -69,3 +74,42 @@ jobs:
             NEXT_PUBLIC_ENABLE_AI_AVATAR=${{ env.NEXT_PUBLIC_ENABLE_AI_AVATAR }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+    steps:
+      - name: Update project di VPS dan tunggu sampai sehat
+        run: |
+          set -euo pipefail
+          if [ -z "$HOSTINGER_API_TOKEN" ]; then
+            echo "::notice::Secret HOSTINGER_API_TOKEN belum ada: image sudah di-build, deploy ke VPS dilewati."
+            exit 0
+          fi
+          api="https://developers.hostinger.com/api/vps/v1/virtual-machines/$HOSTINGER_VM_ID"
+          call() { curl -fsS --retry 3 --retry-all-errors -H "Authorization: Bearer $HOSTINGER_API_TOKEN" -H "Accept: application/json" "$@"; }
+
+          action=$(call -X POST "$api/docker/$HOSTINGER_PROJECT/update" | jq -r '.id')
+          echo "Action Hostinger: $action"
+          for i in $(seq 1 60); do
+            state=$(call "$api/actions/$action" | jq -r '.state')
+            case "$state" in
+              success) break ;;
+              sent|started|delayed) sleep 5 ;;
+              *) echo "::error::Update project gagal (state: $state)"; exit 1 ;;
+            esac
+          done
+          [ "$state" = success ] || { echo "::error::Update project tidak selesai dalam 5 menit"; exit 1; }
+
+          for i in $(seq 1 36); do
+            health=$(call "$api/docker/$HOSTINGER_PROJECT/containers" | jq -r '[.[].health] | join(",")')
+            echo "Health: $health"
+            [ "$health" = healthy ] && { echo "Live di VPS."; exit 0; }
+            sleep 5
+          done
+          echo "::error::Container tidak sehat setelah 3 menit. Cek log di hPanel → Docker Manager → biolink-pro → Log."
+          exit 1
