@@ -126,11 +126,19 @@ test('lead read failure shows an alert rather than an empty contacts claim', asy
     } finally { Object.assign(global, previous) }
 })
 
+const claudeAnswer = (text, extra = {}) => ({
+    id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-5',
+    content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, ...extra,
+})
+
 async function translateWithProvider(status, payload, options = {}) {
-    const previous = { fetch: global.fetch, key: process.env.OPENROUTER_API_KEY }
-    if (options.missingKey) delete process.env.OPENROUTER_API_KEY
-    else process.env.OPENROUTER_API_KEY = 'test-key'
-    global.fetch = async (url, init) => { options.onFetch?.(url, init); return new Response(JSON.stringify(payload), { status }) }
+    const previous = { fetch: global.fetch, key: process.env.ANTHROPIC_API_KEY }
+    if (options.missingKey) delete process.env.ANTHROPIC_API_KEY
+    else process.env.ANTHROPIC_API_KEY = 'test-key'
+    global.fetch = async (url, init) => {
+        options.onFetch?.(String(url), init)
+        return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json', 'retry-after-ms': '0' } })
+    }
     const policy = await import('../src/lib/profile-display.mjs')
     const route = load('src/app/api/interpreter/translate/route.ts', {
         '@/lib/supabase/server': { createClient: async () => ({
@@ -146,19 +154,19 @@ async function translateWithProvider(status, payload, options = {}) {
         }))
     } finally {
         global.fetch = previous.fetch
-        if (previous.key === undefined) delete process.env.OPENROUTER_API_KEY
-        else process.env.OPENROUTER_API_KEY = previous.key
+        if (previous.key === undefined) delete process.env.ANTHROPIC_API_KEY
+        else process.env.ANTHROPIC_API_KEY = previous.key
     }
 }
 
 test('depleted provider balance gives an unavailable message without billing or credential details', async () => {
-    const response = await translateWithProvider(402, { error: { message: 'Private provider billing details' } })
+    const response = await translateWithProvider(402, { type: 'error', error: { type: 'billing_error', message: 'Private provider billing details' } })
     assert.equal(response.status, 503)
     assert.deepEqual(await response.json(), { error: 'Translation is temporarily unavailable. Please try again later.' })
 })
 
 test('successful translation still returns the spoken sentence and translated text', async () => {
-    const response = await translateWithProvider(200, { choices: [{ message: { content: '{"translatedText":"Good morning"}' } }] })
+    const response = await translateWithProvider(200, claudeAnswer('{"translatedText":"Good morning"}'))
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { sourceText: 'Selamat pagi', translatedText: 'Good morning' })
 })
@@ -254,33 +262,41 @@ test('direct interpreter page hides the recording panel for non-founder users', 
 })
 
 
-test('translation uses only the fixed free OpenRouter model and keeps credentials server-side', async () => {
+test('translation uses the fixed Claude model and keeps credentials server-side', async () => {
     let request
-    const response = await translateWithProvider(200, { choices: [{ message: { content: '{"translatedText":"早上好"}' } }] }, {
+    const response = await translateWithProvider(200, claudeAnswer('{"translatedText":"早上好"}'), {
         body: { targetLanguage: 'Mandarin Chinese', model: 'paid/model' },
-        onFetch: (url, init) => { request = { url, ...init, body: JSON.parse(init.body) } },
+        onFetch: (url, init) => { request = { url, headers: new Headers(init.headers), body: JSON.parse(init.body) } },
     })
     assert.equal(response.status, 200)
-    assert.equal(request.url, 'https://openrouter.ai/api/v1/chat/completions')
-    assert.equal(request.headers.Authorization, 'Bearer test-key')
-    assert.equal(request.body.model, 'dots-studio/dots-3-note-preview:free')
-    assert.equal(request.body.provider.max_price.prompt, 0)
-    assert.equal(request.body.provider.max_price.completion, 0)
-    assert.ok(request.body.messages[0].content.includes('Mandarin Chinese'))
+    assert.ok(request.url.startsWith('https://api.anthropic.com/v1/messages'))
+    assert.ok(request.headers.get('x-api-key') === 'test-key' || request.headers.get('authorization') === 'Bearer test-key')
+    assert.ok(request.headers.get('anthropic-beta').includes('server-side-fallback-2026-07-01'))
+    assert.equal(request.body.model, 'claude-opus-5-5')
+    assert.equal(request.body.fallbacks, 'default')
+    assert.equal(request.body.output_config.effort, 'low')
+    assert.equal(request.body.output_config.format.type, 'json_schema')
+    assert.ok(request.body.system.includes('Mandarin Chinese'))
+    assert.deepEqual(request.body.messages, [{ role: 'user', content: 'Selamat pagi' }])
     assert.equal((await response.json()).translatedText, '早上好')
 })
 
-test('missing OpenRouter configuration never falls back to a paid provider', async () => {
+test('missing Claude configuration never calls a provider', async () => {
     let calls = 0
     const response = await translateWithProvider(200, {}, { missingKey: true, onFetch: () => calls++ })
     assert.equal(response.status, 503)
     assert.equal(calls, 0)
 })
 
-test('free provider capacity and malformed answers fail safely', async () => {
-    for (const [status, payload, expected] of [[429, {error: {message: 'Private account details'}}, 503], [200, {choices: [{message: {content: 'invalid'}}]}, 502]]) {
+test('provider errors, refusals and malformed answers fail safely', async () => {
+    for (const [status, payload, expected] of [
+        [429, { type: 'error', error: { type: 'rate_limit_error', message: 'Private account details' } }, 503],
+        [529, { type: 'error', error: { type: 'overloaded_error', message: 'Private account details' } }, 503],
+        [200, claudeAnswer('invalid'), 502],
+        [200, claudeAnswer('', { stop_reason: 'refusal', content: [] }), 502],
+    ]) {
         const response = await translateWithProvider(status, payload)
-        assert.equal(response.status, expected)
+        assert.equal(response.status, expected, `status ${status}`)
         assert.ok(!(await response.text()).includes('Private account details'))
     }
 })

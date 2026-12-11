@@ -1,3 +1,9 @@
+> **Diganti (2026-12-11):** Live Translate sekarang memakai Claude API
+> (`claude-opus-5-5`, effort `low`, structured output JSON, server-side fallback
+> `default`) lewat `@anthropic-ai/sdk`. Kredensial: `ANTHROPIC_API_KEY` (server
+> saja). `OPENROUTER_API_KEY` tidak dipakai lagi. Catatan di bawah adalah
+> riwayat pilot OpenRouter.
+
 # OpenRouter founder translation pilot
 
 Status: implementation verified; server credential saved as Secret for Production and Preview. Production release pending.
