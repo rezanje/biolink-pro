@@ -1747,7 +1747,7 @@ textarea:focus {
 }
 
 /* ---------------------------------------------------------------------------
-   Rocket — tema event merah-putih (Sandination Rocket). Minimalis: kertas
+   Rocket — tema event merah-putih. Minimalis: kertas
    putih hangat, garis tipis, satu warna merah sebagai aksen.
    --------------------------------------------------------------------------- */
 .public-card[data-card-template='rocket'] {
@@ -1767,7 +1767,7 @@ textarea:focus {
   background: var(--rk-paper);
 }
 
-/* Kepala: pita merah tipis di atas (merah-putih), lalu tanda roket + nama event. */
+/* Kepala: pita merah tipis di atas (merah-putih), lalu tanda roket. */
 .public-card[data-card-template='rocket'] .card-rocket-header {
   position: relative;
   z-index: 20;

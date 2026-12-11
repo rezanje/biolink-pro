@@ -659,9 +659,8 @@ function PublicProfileInner() {
                         <UiLanguageSelect />
                     </header>}
                     {isRocket && <header className="card-rocket-header">
-                        <span className="card-rocket-wordmark" title={profile.event_badge?.name || 'Rocket'}>
-                            <RocketMark size={20} />
-                            <span>{profile.event_badge?.name || 'Rocket'}</span>
+                        <span className="card-rocket-wordmark">
+                            <RocketMark size={22} />
                         </span>
                         <UiLanguageSelect />
                     </header>}

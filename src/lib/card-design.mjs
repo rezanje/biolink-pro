@@ -13,7 +13,7 @@ export const CARD_TEMPLATES = [
     { id: 'cny', name: 'CNY', description: 'Forest-dark editorial profile for Candra Naya Lestari', company: true },
     // event: hanya lewat tema event (events.card_template) selama periode
     // kuncinya, tidak bisa dipilih perorangan.
-    { id: 'rocket', name: 'Rocket', description: 'Minimal red-and-white edition for Sandination Rocket', event: true },
+    { id: 'rocket', name: 'Rocket', description: 'Minimal red-and-white rocket edition', event: true },
 ]
 
 export const CARD_FONTS = [
