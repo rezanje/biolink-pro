@@ -360,7 +360,7 @@ export default function AdminPage() {
                 alert('Gagal generate: ' + (data.error || 'Unknown error'))
             } else {
                 // Batch terbaru otomatis terpilih di /admin/nfc, jadi bisa langsung ditulis ke tag.
-                if (window.confirm(`${data.message || `${generateCount} serial berhasil dibuat!`}\n\nTulis link-nya ke tag NFC sekarang? (butuh Chrome di HP Android)`)) {
+                if (window.confirm(`${data.message || `${generateCount} serial berhasil dibuat!`}\n\nBuka daftar link-nya sekarang untuk ditulis ke tag NFC?`)) {
                     window.location.href = '/admin/nfc'
                     return
                 }
