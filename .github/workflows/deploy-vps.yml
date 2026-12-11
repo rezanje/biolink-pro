@@ -1,105 +1,70 @@
-name: Deploy ke VPS
+name: Build image VPS
 
-# Build image di GitHub (bukan di VPS, supaya CPU VPS tidak terbebani),
-# simpan di GitHub Container Registry, lalu VPS menarik dan menjalankannya.
-# Aktif hanya kalau repository variable VPS_DEPLOY_ENABLED = true.
+# Membangun image Docker di GitHub (bukan di VPS, supaya CPU VPS aman) dan
+# menyimpannya di GitHub Container Registry. VPS (project biolink-pro di
+# Hostinger Docker Manager) menarik ghcr.io/rezanje/biolink-pro:latest
+# setiap kali project di-update.
+#
+# NEXT_PUBLIC_* ditanam saat build. Nilainya publik (ikut terkirim ke browser);
+# bisa ditimpa lewat repository variables dengan nama yang sama.
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/magical-lovelace-4tpf5g]
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
 
 concurrency:
-  group: deploy-vps
-  cancel-in-progress: false
+  group: build-vps-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL || 'https://damgyhadhnirwabekbvs.supabase.co' }}
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || '' }}
+  NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://new.gentanala.com' }}
+  NEXT_PUBLIC_ENABLE_AI_AVATAR: ${{ vars.NEXT_PUBLIC_ENABLE_AI_AVATAR || '' }}
 
 jobs:
   build:
-    if: vars.VPS_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
+      - name: Cek konfigurasi
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ]; then
+            echo "::warning::NEXT_PUBLIC_SUPABASE_ANON_KEY belum diisi, build dilewati."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
       - uses: actions/checkout@v4
+        if: env.SKIP != '1'
 
       - uses: docker/setup-buildx-action@v3
+        if: env.SKIP != '1'
 
       - uses: docker/login-action@v3
+        if: env.SKIP != '1'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@v6
+        if: env.SKIP != '1'
         with:
           context: .
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           build-args: |
-            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
-            NEXT_PUBLIC_ENABLE_AI_AVATAR=${{ vars.NEXT_PUBLIC_ENABLE_AI_AVATAR }}
+            NEXT_PUBLIC_SUPABASE_URL=${{ env.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ env.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            NEXT_PUBLIC_SITE_URL=${{ env.NEXT_PUBLIC_SITE_URL }}
+            NEXT_PUBLIC_ENABLE_AI_AVATAR=${{ env.NEXT_PUBLIC_ENABLE_AI_AVATAR }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: read
-    env:
-      VPS_HOST: ${{ secrets.VPS_HOST }}
-      VPS_USER: ${{ secrets.VPS_USER }}
-      VPS_APP_DIR: /opt/biolink-pro
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Siapkan SSH
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-
-      - name: Kirim docker-compose.yml
-        run: scp -i ~/.ssh/id_deploy deploy/docker-compose.yml "$VPS_USER@$VPS_HOST:$VPS_APP_DIR/docker-compose.yml"
-
-      - name: Tarik image dan jalankan
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
-          TAG: ${{ github.sha }}
-        run: |
-          ssh -i ~/.ssh/id_deploy "$VPS_USER@$VPS_HOST" \
-            "GHCR_TOKEN='$GHCR_TOKEN' GHCR_USER='$GHCR_USER' BIOLINK_IMAGE='$IMAGE:$TAG' APP_DIR='$VPS_APP_DIR' bash -s" <<'REMOTE'
-          set -euo pipefail
-          cd "$APP_DIR"
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          export BIOLINK_IMAGE
-          docker compose pull
-          docker compose up -d --remove-orphans
-          # Simpan tag yang sedang jalan, untuk rollback manual.
-          echo "$BIOLINK_IMAGE" >> deployed-images.log
-          # Tunggu healthcheck sampai sehat (maks ~2 menit).
-          for i in $(seq 1 24); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' biolink-pro 2>/dev/null || echo unknown)
-            [ "$status" = healthy ] && break
-            sleep 5
-          done
-          echo "Status container: $status"
-          [ "$status" = healthy ] || { docker logs --tail 80 biolink-pro; exit 1; }
-          # Disk VPS sempit: buang image biolink lama, sisakan yang jalan + 2 terbaru
-          # untuk rollback. Hanya image repo ini; image aplikasi lain tidak disentuh.
-          docker image ls "${BIOLINK_IMAGE%:*}" --format '{{.Repository}}:{{.Tag}}' \
-            | grep -v ':latest$' | grep -vxF "$BIOLINK_IMAGE" | tail -n +3 \
-            | xargs -r docker rmi >/dev/null 2>&1 || true
-          REMOTE
