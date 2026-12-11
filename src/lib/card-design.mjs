@@ -80,8 +80,21 @@ export function canUseCardTemplate(value, profile, now = Date.now()) {
 }
 
 /**
+ * Tema event (events.card_template) yang sedang dikunci untuk peserta, atau
+ * null. Terkunci hanya sampai events.theme_locked_until; setelahnya kartu
+ * kembali ke tema pilihan pemiliknya. Template perusahaan tidak bisa dipakai.
+ */
+export function lockedEventTemplate(event, now = Date.now()) {
+    if (!event?.card_template || !event.theme_locked_until) return null
+    if (!CARD_TEMPLATES.some(template => template.id === event.card_template && !template.company)) return null
+    return new Date(event.theme_locked_until).getTime() > now ? event.card_template : null
+}
+
+/**
  * Template kartu publik. Tema perusahaan (companyTemplate) selalu menang:
- * semua anggota perusahaan B2B tampil seragam.
+ * semua anggota perusahaan B2B tampil seragam. Tema event yang masih terkunci
+ * ikut lewat parameter yang sama (lihat lockedEventTemplate).
+ * @param {string | null | undefined} [companyTemplate]
  */
 export function publicCardTemplate(value, profile, now = Date.now(), companyTemplate = null) {
     if (companyTemplate && CARD_TEMPLATES.some(t => t.id === companyTemplate)) return companyTemplate

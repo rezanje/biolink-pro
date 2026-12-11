@@ -25,7 +25,7 @@ import { PET_FEATURE_ENABLED, selectPetCharacter } from '@/lib/pet/pet-selection
 import { getSelectedSpecialGreetingAnimation, getWelcomeCloseDelay, shouldShowSpecialGreetingAnimation } from '@/lib/special-greeting.mjs'
 import { activeRedirectUrl, normalizeUrl } from '@/lib/redirect-mode.mjs'
 import { NeonSkyline } from '@/components/profile/NeonSkyline'
-import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, publicCardTemplate, isExclusiveTemplate } from '@/lib/card-design.mjs'
+import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, publicCardTemplate, isExclusiveTemplate, lockedEventTemplate } from '@/lib/card-design.mjs'
 import { canUsePublicTranslate } from '@/lib/profile-display.mjs'
 import { UiLanguageProvider, UiLanguageSelect, useUiLanguage } from '@/components/UiLanguageProvider'
 
@@ -113,6 +113,10 @@ function PublicProfileInner() {
                 const { data: company } = dbProfile.company_id
                     ? await supabase.from('companies').select('name, logo_url, card_template').eq('id', dbProfile.company_id).maybeSingle()
                     : { data: null }
+                // Peserta event: tema event dikunci selama periode event, badge edisi permanen.
+                const { data: event } = dbProfile.event_id
+                    ? await supabase.rpc('nfc_public_event', { p_id: dbProfile.event_id })
+                    : { data: null }
                 const uiTheme = dbProfile.theme || {}
                 let draftTheme: Record<string, string> = {}
                 if (designPreview) {
@@ -125,9 +129,11 @@ function PublicProfileInner() {
                 // Locked layouts can be demonstrated in the picker; saved public cards retain tier restrictions.
                 const canPreviewLayout = designPreview && thumbnailTemplate !== null && cardTemplate(thumbnailTemplate) === thumbnailTemplate
                 // Template eksklusif (mis. Neon Coast) hanya tampil kalau dibuka untuk profil ini.
-                const shownTemplate = canPreviewLayout ? cardTemplate(renderedTheme.template_id) : publicCardTemplate(renderedTheme.template_id, dbProfile, Date.now(), company?.card_template)
-                const companyForced = !canPreviewLayout && Boolean(company?.card_template) && shownTemplate === company?.card_template
-                const companyPreset = companyForced ? cardThemeForTemplate(shownTemplate, {}) : null
+                // Tema yang dipaksakan: perusahaan dulu, lalu event yang masih terkunci.
+                const forcedTemplate: string | null = company?.card_template || lockedEventTemplate(event)
+                const shownTemplate = canPreviewLayout ? cardTemplate(renderedTheme.template_id) : publicCardTemplate(renderedTheme.template_id, dbProfile, Date.now(), forcedTemplate)
+                const themeForced = !canPreviewLayout && Boolean(forcedTemplate) && shownTemplate === forcedTemplate
+                const companyPreset = themeForced ? cardThemeForTemplate(shownTemplate, {}) : null
                 const processedProfile = {
                     ...dbProfile,
                     whatsapp: renderedTheme.whatsapp || '',
@@ -141,6 +147,7 @@ function PublicProfileInner() {
                     welcome_duration: uiTheme.welcome_duration,
                     primary_color: cardAccent(companyPreset ? companyPreset.primary : renderedTheme.primary),
                     company_brand: company ? { name: company.name, logo_url: company.logo_url } : null,
+                    event_badge: event ? { name: event.name as string, label: (event.badge_label as string | null)?.trim() || null } : null,
                     template_id: shownTemplate,
                     font_pair: companyPreset ? cardFont(companyPreset.font_pair) : canUsePremiumDesign(dbProfile.tier, dbProfile.subscription_valid_until) || canPreviewLayout || isExclusiveTemplate(shownTemplate) ? cardFont(renderedTheme.font_pair) : 'classic',
                     active_mode: designPreview ? 'profile' : uiTheme.active_mode || 'profile',
@@ -938,6 +945,12 @@ function PublicProfileInner() {
 
                         {/* Footer */}
                         <div className="mt-12 pb-8 text-center">
+                            {profile.event_badge && (
+                                <p data-event-badge className={`mx-auto mb-4 inline-flex max-w-full items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold tracking-wide ${isLightMode ? 'bg-zinc-900/[0.06] text-zinc-600' : 'bg-white/10 text-white/70'}`}>
+                                    <Sparkles className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">{profile.event_badge.label || t('{event} Edition', { event: profile.event_badge.name })}</span>
+                                </p>
+                            )}
                             <p className={`text-[10px] font-bold uppercase tracking-[0.2em] ${isLightMode ? 'text-zinc-300' : 'text-white/15'}`}>{t('Powered by Gentanala')}</p>
                         </div>
                     </motion.div>

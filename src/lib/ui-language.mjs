@@ -347,6 +347,8 @@ export const UI_MESSAGES = {
     'No photos available': ['Belum ada foto', '暂无照片'],
     'Open Link': ['Buka Tautan', '打开链接'],
     'No documents available': ['Belum ada dokumen', '暂无文件'],
+    '{event} Edition': ['Edisi {event}', '{event} 纪念版'],
+    'Your card uses the {event} theme ({theme}) until {date}. After that, your own theme choice applies again.': ['Kartu kamu memakai tema {event} ({theme}) sampai {date}. Setelah itu, tema pilihanmu sendiri berlaku lagi.', '在 {date} 之前，你的名片使用 {event} 主题（{theme}）。之后将恢复你自己选择的主题。'],
     'Powered by Gentanala': ['Didukung Gentanala', '由 Gentanala 提供支持'],
     'Share Profile': ['Bagikan Profil', '分享资料'],
     'NO URL': ['TANPA ALAMAT', '无网址'],

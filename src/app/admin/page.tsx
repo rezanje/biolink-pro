@@ -53,6 +53,7 @@ import { CatalogSettings, type CatalogItem } from '@/components/admin/CatalogSet
 import { PromoPackagesPanel, type PromoPackage } from '@/components/admin/PromoPackagesPanel'
 import { CompanyAdminAccess } from '@/components/admin/CompanyAdminAccess'
 import { EventActivationSummary } from '@/components/admin/EventActivationSummary'
+import { EventSettings, type EventItem } from '@/components/admin/EventSettings'
 import { PROMO_TEMPLATES } from '@/lib/promo-packages.mjs'
 import { CARD_TEMPLATES } from '@/lib/card-design.mjs'
 
@@ -145,7 +146,7 @@ export default function AdminPage() {
     const [generateCount, setGenerateCount] = useState(1)
     const [generateCompanyId, setGenerateCompanyId] = useState<string>('')
     const [deviceTypes, setDeviceTypes] = useState<CatalogItem[]>([])
-    const [events, setEvents] = useState<CatalogItem[]>([])
+    const [events, setEvents] = useState<EventItem[]>([])
     const [catalogError, setCatalogError] = useState('')
     const [assignmentSerial, setAssignmentSerial] = useState<SerialWithProfile | null>(null)
     const [assignmentSaving, setAssignmentSaving] = useState(false)
@@ -236,7 +237,7 @@ export default function AdminPage() {
             : { data: [] }
 
         let loadedDevices: CatalogItem[] = []
-        let loadedEvents: CatalogItem[] = []
+        let loadedEvents: EventItem[] = []
         try {
             const res = await fetch('/api/admin/catalogs')
             const catalog = await res.json()
@@ -1157,7 +1158,7 @@ export default function AdminPage() {
                     {activeTab === 'settings' && adminRole === 'super_admin' && (
                         <div className="grid gap-5 md:grid-cols-2">
                             <CatalogSettings kind="device_types" title="Jenis Device" items={deviceTypes} onSaved={() => loadAllData(adminRole, adminCompanyId)} />
-                            <CatalogSettings kind="events" title="Events" items={events} onSaved={() => loadAllData(adminRole, adminCompanyId)} />
+                            <EventSettings items={events} onSaved={() => loadAllData(adminRole, adminCompanyId)} />
                         </div>
                     )}
 

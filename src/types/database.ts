@@ -115,6 +115,7 @@ export interface Profile {
     tier: 'FREE' | 'PREMIUM' | 'B2B';
     user_tag?: 'GIFT' | 'DEMO' | 'INTERNAL' | null;
     company_id?: string | null;
+    event_id?: string | null;
     is_master?: boolean; // NEW: Flag for Personal Master mode
     subscription_valid_until?: string | null;
     special_edition?: string | null;
