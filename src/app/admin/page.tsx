@@ -52,6 +52,7 @@ import { newGiftToken } from '@/lib/gift.mjs'
 import { CatalogSettings, type CatalogItem } from '@/components/admin/CatalogSettings'
 import { PromoPackagesPanel, type PromoPackage } from '@/components/admin/PromoPackagesPanel'
 import { CompanyAdminAccess } from '@/components/admin/CompanyAdminAccess'
+import { EventActivationSummary } from '@/components/admin/EventActivationSummary'
 import { PROMO_TEMPLATES } from '@/lib/promo-packages.mjs'
 import { CARD_TEMPLATES } from '@/lib/card-design.mjs'
 
@@ -161,6 +162,7 @@ export default function AdminPage() {
     const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
     const [bulkDeleteConfirm, setBulkDeleteConfirm] = useState(false)
     const [filterStatus, setFilterStatus] = useState<'all' | 'claimed' | 'unclaimed'>('all')
+    const [filterEventId, setFilterEventId] = useState('')
     const [qrDownloadData, setQrDownloadData] = useState<{ uuid: string; label: string; url: string } | null>(null)
 
     // Mode kado: satu isian yang dipakai bareng pembeli lewat tautan rahasia.
@@ -447,14 +449,16 @@ export default function AdminPage() {
     }
 
     const exportCSV = () => {
-        const headers = ['UUID', 'NFC URL', 'Device', 'Company', 'Event', 'Status', 'Nama', 'Email', 'WhatsApp', 'Views', 'Clicks', 'Taps', 'Last Active', 'Created']
-        const rows = serials.map(s => [
+        // Ikut filter yang sedang aktif (mis. satu event + sudah diklaim).
+        const headers = ['UUID', 'NFC URL', 'Device', 'Company', 'Event', 'Status', 'Tanggal Aktivasi', 'Nama', 'Email', 'WhatsApp', 'Views', 'Clicks', 'Taps', 'Last Active', 'Created']
+        const rows = filteredAndSorted.map(s => [
             s.serial_uuid,
             `${siteUrl}/tap/${s.serial_uuid}`,
             s.product_name,
             s.company_name || '-',
             s.event_name || '-',
             s.is_claimed ? 'Claimed' : 'Unclaimed',
+            s.claimed_at ? new Date(s.claimed_at).toLocaleDateString('id-ID') : '-',
             s.display_name || '-',
             s.email || '-',
             s.whatsapp || '-',
@@ -469,7 +473,9 @@ export default function AdminPage() {
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `serials-${new Date().toISOString().split('T')[0]}.csv`
+        const eventName = events.find(e => e.id === filterEventId)?.name
+        const eventSlug = eventName ? `-${eventName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : ''
+        a.download = `serials${eventSlug}-${new Date().toISOString().split('T')[0]}.csv`
         a.click()
         URL.revokeObjectURL(url)
     }
@@ -566,6 +572,7 @@ export default function AdminPage() {
         let result = serials
         if (filterStatus === 'claimed') result = result.filter(s => s.is_claimed)
         if (filterStatus === 'unclaimed') result = result.filter(s => !s.is_claimed)
+        if (filterEventId) result = result.filter(s => s.event_id === filterEventId)
         if (searchTerm) {
             const q = searchTerm.toLowerCase()
             result = result.filter(s =>
@@ -579,7 +586,7 @@ export default function AdminPage() {
             )
         }
         return result
-    }, [serials, filterStatus, searchTerm])
+    }, [serials, filterStatus, filterEventId, searchTerm])
 
     // Sort
     const [sortField, setSortField] = useState<SortField>('created_at')
@@ -1246,6 +1253,8 @@ export default function AdminPage() {
                                 </section>
                             )}
 
+                            <EventActivationSummary events={events} serials={serials} selectedId={filterEventId} onSelect={id => { setFilterEventId(id); setSelectedIds(new Set()) }} />
+
                             {/* Cari, saring, dan aksi */}
                             <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center">
                                 <div className="relative flex-1">
@@ -1269,6 +1278,12 @@ export default function AdminPage() {
                                         </button>
                                     ))}
                                 </div>
+                                {events.length > 0 && (
+                                    <select aria-label="Saring event" value={filterEventId} onChange={e => { setFilterEventId(e.target.value); setSelectedIds(new Set()) }} className="max-w-full rounded-full bg-surface px-4 py-3 text-[12.5px] font-medium text-ink shadow-row outline-none focus:ring-1 focus:ring-ink/15 lg:max-w-[220px]">
+                                        <option value="">Semua event</option>
+                                        {events.map(e => <option key={e.id} value={e.id}>{e.name}{e.is_active ? '' : ' (nonaktif)'}</option>)}
+                                    </select>
+                                )}
                                 <div className="flex gap-2">
                                     <Link href="/admin/nfc" className={PILL} title="Tulis link serial ke tag NFC secara massal"><Smartphone className="h-4 w-4" strokeWidth={1.8} /> Tulis NFC</Link>
                                     <button onClick={exportCSV} className={PILL}><Download className="h-4 w-4" strokeWidth={1.8} /> Export CSV</button>
