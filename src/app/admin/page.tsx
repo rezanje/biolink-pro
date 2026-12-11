@@ -359,7 +359,11 @@ export default function AdminPage() {
             if (!res.ok) {
                 alert('Gagal generate: ' + (data.error || 'Unknown error'))
             } else {
-                alert(data.message || `${generateCount} serial berhasil dibuat!`)
+                // Batch terbaru otomatis terpilih di /admin/nfc, jadi bisa langsung ditulis ke tag.
+                if (window.confirm(`${data.message || `${generateCount} serial berhasil dibuat!`}\n\nTulis link-nya ke tag NFC sekarang? (butuh Chrome di HP Android)`)) {
+                    window.location.href = '/admin/nfc'
+                    return
+                }
                 if (adminRole) await loadAllData(adminRole, adminCompanyId)
                 setGenerateEventId('')
                 setGenerateCompanyId('')
@@ -1266,6 +1270,7 @@ export default function AdminPage() {
                                     ))}
                                 </div>
                                 <div className="flex gap-2">
+                                    <Link href="/admin/nfc" className={PILL} title="Tulis link serial ke tag NFC secara massal"><Smartphone className="h-4 w-4" strokeWidth={1.8} /> Tulis NFC</Link>
                                     <button onClick={exportCSV} className={PILL}><Download className="h-4 w-4" strokeWidth={1.8} /> Export CSV</button>
                                     <button onClick={() => adminRole && loadAllData(adminRole, adminCompanyId)} className={PILL} aria-label="Muat ulang">
                                         <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.8} />

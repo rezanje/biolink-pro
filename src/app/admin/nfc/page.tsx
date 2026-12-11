@@ -1,0 +1,588 @@
+'use client'
+
+// Tulis NFC massal: pilih batch serial, tekan Mulai sekali, lalu tempel kartu/jam
+// satu per satu. Tiap tag yang berhasil ditulis langsung dicentang dan antrean
+// lompat ke link berikutnya tanpa perlu menekan apa pun.
+//
+// Memakai Web NFC (NDEFReader): hanya tersedia di Chrome untuk Android, lewat HTTPS.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import {
+    ArrowLeft, CheckCircle2, Circle, Loader2, Nfc, Pause, Play, RefreshCw,
+    ScanLine, SkipForward, Smartphone, AlertTriangle, XCircle, RotateCcw, Copy, Check,
+} from 'lucide-react'
+import { tapUrl, serialFromUrl, groupBatches, recordsToStrings, decideTagAction, nextPending } from '@/lib/nfc-writer.mjs'
+
+// ─── Tipe Web NFC (belum ada di lib.dom TypeScript) ───
+type NdefRecordInit = { recordType: string; data?: string }
+type NdefRecord = { recordType: string; data?: DataView; encoding?: string }
+type NdefReadingEvent = Event & { serialNumber?: string; message: { records: NdefRecord[] } }
+interface NdefReaderLike extends EventTarget {
+    scan(options?: { signal?: AbortSignal }): Promise<void>
+    write(message: { records: NdefRecordInit[] }, options?: { overwrite?: boolean; signal?: AbortSignal }): Promise<void>
+    onreading: ((ev: NdefReadingEvent) => void) | null
+    onreadingerror: ((ev: Event) => void) | null
+}
+declare global {
+    interface Window { NDEFReader?: new () => NdefReaderLike }
+}
+
+type Serial = {
+    id: string
+    serial_uuid: string
+    created_at: string
+    device_type_id: string | null
+    event_id: string | null
+    company_id: string | null
+    bundle_id: string | null
+    is_claimed: boolean
+    nfc_written_at?: string | null
+}
+type Batch = { key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[] }
+type ItemStatus = 'pending' | 'done' | 'error'
+type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string }
+type Flash = { tone: 'ok' | 'warn' | 'err' | 'info'; text: string }
+
+const PILL = 'inline-flex items-center gap-2 rounded-full bg-surface px-4 py-2.5 text-[12.5px] font-medium text-ink shadow-row transition-colors hover:bg-white disabled:opacity-50'
+const shortId = (uuid: string) => uuid.slice(0, 8)
+const fmtDate = (d: string) => new Date(d).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+// Bunyi "tit" pendek tanpa file audio.
+let audioCtx: AudioContext | null = null
+function beep(ok: boolean) {
+    try {
+        audioCtx ||= new AudioContext()
+        const osc = audioCtx.createOscillator()
+        const gain = audioCtx.createGain()
+        osc.frequency.value = ok ? 1320 : 220
+        gain.gain.value = 0.08
+        osc.connect(gain).connect(audioCtx.destination)
+        osc.start()
+        osc.stop(audioCtx.currentTime + (ok ? 0.09 : 0.25))
+    } catch {
+        // tanpa suara pun tetap jalan
+    }
+}
+const buzz = (pattern: number | number[]) => { try { navigator.vibrate?.(pattern) } catch { /* abaikan */ } }
+
+function describeError(err: unknown) {
+    const name = err instanceof DOMException ? err.name : ''
+    if (name === 'AbortError') return 'Tag terlepas terlalu cepat. Tempel lagi dan tahan sebentar.'
+    if (name === 'NetworkError') return 'Tag terlepas saat ditulis. Tempel lagi dan tahan sebentar.'
+    if (name === 'NotAllowedError') return 'Izin NFC ditolak, atau tag terkunci (read-only).'
+    if (name === 'NotSupportedError') return 'Tag ini tidak bisa ditulis (bukan tag NDEF / memori tidak cukup).'
+    if (name === 'NotReadableError') return 'NFC di HP sedang tidak bisa dipakai. Pastikan NFC aktif di pengaturan.'
+    return err instanceof Error ? err.message : 'Gagal menulis tag'
+}
+
+export default function NfcWriterPage() {
+    const [loading, setLoading] = useState(true)
+    const [loadError, setLoadError] = useState('')
+    const [serials, setSerials] = useState<Serial[]>([])
+    const [deviceNames, setDeviceNames] = useState<Map<string, string>>(new Map())
+    const [tracking, setTracking] = useState(true)
+    const [origin, setOrigin] = useState('')
+    const [nfcSupport, setNfcSupport] = useState<'checking' | 'ok' | 'no-api' | 'insecure'>('checking')
+
+    const [mode, setMode] = useState<'write' | 'read'>('write')
+    const [batchKey, setBatchKey] = useState('')
+    const [deviceFilter, setDeviceFilter] = useState('')
+    const [skipWritten, setSkipWritten] = useState(true)
+    const [includeClaimed, setIncludeClaimed] = useState(false)
+    const [overwriteForeign, setOverwriteForeign] = useState(false)
+
+    const [queue, setQueue] = useState<QueueItem[]>([])
+    const [current, setCurrent] = useState(-1)
+    const [running, setRunning] = useState(false)
+    const [busy, setBusy] = useState(false)
+    const [flash, setFlash] = useState<Flash | null>(null)
+    const [copied, setCopied] = useState(false)
+    const [lastRead, setLastRead] = useState<{ uid: string | null; contents: string[]; at: number } | null>(null)
+    // Naik tiap kali data dimuat ulang dari server; status "sudah ditulis" dari
+    // sesi yang sedang berjalan tidak boleh menyusun ulang antrean.
+    const [loadVersion, setLoadVersion] = useState(0)
+
+    // Ref untuk dipakai di handler NFC (hindari closure basi).
+    const queueRef = useRef<QueueItem[]>([])
+    const currentRef = useRef(-1)
+    const busyRef = useRef(false)
+    const lastUidRef = useRef<string | null>(null)
+    const lastAtRef = useRef(0)
+    const overwriteRef = useRef(false)
+    const readerRef = useRef<NdefReaderLike | null>(null)
+    const abortRef = useRef<AbortController | null>(null)
+    const wakeRef = useRef<{ release: () => Promise<void> } | null>(null)
+    const modeRef = useRef<'write' | 'read'>('write')
+    const knownRef = useRef<Set<string>>(new Set())
+    const currentItemRef = useRef<HTMLLIElement | null>(null)
+
+    useEffect(() => { overwriteRef.current = overwriteForeign }, [overwriteForeign])
+    useEffect(() => { modeRef.current = mode }, [mode])
+
+    const setQueueBoth = (q: QueueItem[]) => { queueRef.current = q; setQueue(q) }
+    const setCurrentBoth = (i: number) => { currentRef.current = i; setCurrent(i) }
+
+    // ─── Muat data ───
+    const load = useCallback(async () => {
+        setLoading(true)
+        setLoadError('')
+        try {
+            const res = await fetch('/api/admin/serials/nfc', { cache: 'no-store' })
+            const data = await res.json()
+            if (res.status === 401) throw new Error('Silakan login sebagai admin dulu.')
+            if (res.status === 403) throw new Error('Halaman ini khusus admin.')
+            if (!res.ok) throw new Error(data.error || 'Gagal memuat serial')
+            setSerials(data.serials || [])
+            setTracking(Boolean(data.tracking))
+            setDeviceNames(new Map((data.device_types || []).map((d: { id: string; name: string }) => [d.id, d.name])))
+            knownRef.current = new Set((data.serials || []).map((s: Serial) => s.serial_uuid.toLowerCase()))
+            setLoadVersion(v => v + 1)
+        } catch (e) {
+            setLoadError(e instanceof Error ? e.message : 'Gagal memuat serial')
+        } finally {
+            setLoading(false)
+        }
+    }, [])
+
+    useEffect(() => {
+        setOrigin(window.location.origin)
+        if (!window.isSecureContext) setNfcSupport('insecure')
+        else setNfcSupport('NDEFReader' in window ? 'ok' : 'no-api')
+        void load()
+    }, [load])
+
+    // ─── Batch & antrean ───
+    const batches: Batch[] = useMemo(
+        () => groupBatches(serials.filter(s => includeClaimed || !s.is_claimed)) as Batch[],
+        [serials, includeClaimed],
+    )
+    useEffect(() => {
+        if (!batchKey && batches.length) setBatchKey(batches[0].key)
+    }, [batches, batchKey])
+    const batch = batches.find(b => b.key === batchKey) || null
+
+    const deviceLabel = (id: string | null) => (id ? deviceNames.get(id) || 'Device' : 'Tanpa device')
+
+    // Susun ulang antrean saat pilihan berubah (tidak saat sesi berjalan).
+    useEffect(() => {
+        if (running) return
+        const list = (batch?.serials || [])
+            .filter(s => !deviceFilter || (s.device_type_id || '') === deviceFilter)
+            .filter(s => !skipWritten || !s.nfc_written_at)
+        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending' }))
+        setQueueBoth(q)
+        setCurrentBoth(q.length ? 0 : -1)
+        setFlash(null)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [batchKey, deviceFilter, skipWritten, origin, loadVersion, includeClaimed])
+
+    useEffect(() => {
+        currentItemRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, [current])
+
+    const doneCount = queue.filter(q => q.status === 'done').length
+    const currentItem = current >= 0 ? queue[current] : null
+
+    // ─── Simpan status ke server ───
+    const markWritten = async (item: QueueItem, uid: string | null) => {
+        try {
+            const res = await fetch('/api/admin/serials/nfc', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ serial_id: item.id, tag_uid: uid }),
+            })
+            const data = await res.json()
+            if (res.ok && data.persisted) {
+                setSerials(prev => prev.map(s => (s.id === item.id ? { ...s, nfc_written_at: data.nfc_written_at } : s)))
+            }
+        } catch {
+            // Tag sudah tertulis; kegagalan simpan hanya membuat progres tidak tercatat.
+        }
+    }
+
+    const updateItem = (index: number, patch: Partial<QueueItem>) => {
+        const q = queueRef.current.slice()
+        q[index] = { ...q[index], ...patch }
+        setQueueBoth(q)
+    }
+
+    const advance = (from: number) => {
+        const next = nextPending(queueRef.current, from)
+        setCurrentBoth(next)
+        if (next === -1) {
+            setFlash({ tone: 'ok', text: `Selesai! ${queueRef.current.filter(q => q.status === 'done').length} tag berhasil ditulis.` })
+            buzz([80, 60, 80, 60, 200])
+            void stop(false)
+        }
+    }
+
+    // ─── Inti: tag ditempel ───
+    const handleTag = async (uid: string | null, contents: string[]) => {
+        if (modeRef.current === 'read') {
+            setLastRead({ uid, contents, at: Date.now() })
+            buzz(60)
+            return
+        }
+        if (busyRef.current) return
+        const index = currentRef.current
+        if (index < 0) return
+        const item = queueRef.current[index]
+
+        const decision = decideTagAction({ uid, contents }, {
+            lastUid: lastUidRef.current,
+            lastAt: lastAtRef.current,
+            now: Date.now(),
+            knownSerials: knownRef.current,
+            overwriteForeign: overwriteRef.current,
+        })
+
+        if (decision.action === 'ignore') return
+
+        if (decision.action === 'skip') {
+            lastUidRef.current = uid
+            lastAtRef.current = Date.now()
+            // Tag sudah berisi serial dari antrean ini (mis. sesi sebelumnya): anggap selesai.
+            const qi = queueRef.current.findIndex(q => q.serial_uuid.toLowerCase() === decision.serial)
+            if (qi >= 0 && queueRef.current[qi].status !== 'done') {
+                updateItem(qi, { status: 'done', note: 'sudah tertulis sebelumnya' })
+                void markWritten(queueRef.current[qi], uid)
+                if (qi === index) advance(index + 1)
+            }
+            setFlash({ tone: 'warn', text: `Tag ini sudah berisi serial ${shortId(decision.serial || "")}… — tidak ditimpa. Ambil kartu berikutnya.` })
+            buzz([40, 40, 40])
+            beep(false)
+            return
+        }
+
+        if (decision.action === 'confirm') {
+            lastUidRef.current = uid
+            lastAtRef.current = Date.now()
+            setFlash({ tone: 'warn', text: `Tag berisi data lain (${decision.existing.slice(0, 60)}). Aktifkan "Timpa tag yang berisi data lain" kalau memang mau ditimpa.` })
+            buzz([40, 40, 40])
+            beep(false)
+            return
+        }
+
+        // decision.action === 'write'
+        const reader = readerRef.current
+        if (!reader) return
+        busyRef.current = true
+        setBusy(true)
+        const writeAbort = new AbortController()
+        const timer = setTimeout(() => writeAbort.abort(), 5000)
+        try {
+            await reader.write({ records: [{ recordType: 'url', data: item.url }] }, { overwrite: true, signal: writeAbort.signal })
+            lastUidRef.current = uid
+            lastAtRef.current = Date.now()
+            updateItem(index, { status: 'done', note: undefined })
+            knownRef.current.add(item.serial_uuid.toLowerCase())
+            setFlash({ tone: 'ok', text: `✓ #${index + 1} tertulis (${shortId(item.serial_uuid)}…). Angkat, lalu tempel kartu berikutnya.` })
+            buzz(90)
+            beep(true)
+            void markWritten(item, uid)
+            advance(index + 1)
+        } catch (err) {
+            // Jangan set lastUid: tag yang sama boleh langsung dicoba lagi.
+            updateItem(index, { status: 'error', note: describeError(err) })
+            setFlash({ tone: 'err', text: describeError(err) })
+            buzz([60, 60, 60])
+            beep(false)
+        } finally {
+            clearTimeout(timer)
+            busyRef.current = false
+            setBusy(false)
+        }
+    }
+    // Handler selalu memakai versi terbaru lewat ref.
+    const handleTagRef = useRef(handleTag)
+    handleTagRef.current = handleTag
+
+    // ─── Mulai / berhenti sesi NFC ───
+    const start = async (forMode: 'write' | 'read') => {
+        if (!window.NDEFReader) return
+        if (forMode === 'write' && currentRef.current < 0) return
+        try {
+            const reader = new window.NDEFReader()
+            const abort = new AbortController()
+            reader.onreading = (ev) => { void handleTagRef.current(ev.serialNumber || null, recordsToStrings(ev.message?.records)) }
+            // Tag baru/kosong yang belum berformat NDEF memicu readingerror: tetap bisa ditulis.
+            reader.onreadingerror = () => { void handleTagRef.current(null, []) }
+            await reader.scan({ signal: abort.signal })
+            readerRef.current = reader
+            abortRef.current = abort
+            lastUidRef.current = null
+            lastAtRef.current = 0
+            setRunning(true)
+            setFlash({ tone: 'info', text: forMode === 'write' ? 'Siap. Tempelkan tag pertama ke bagian belakang HP.' : 'Siap. Tempelkan tag untuk membaca isinya.' })
+            try {
+                const wl = (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+                wakeRef.current = (await wl?.request('screen')) || null
+            } catch { /* layar tetap bisa diatur manual */ }
+        } catch (err) {
+            setFlash({ tone: 'err', text: `Tidak bisa mengaktifkan NFC: ${describeError(err)}` })
+        }
+    }
+
+    const stop = async (announce = true) => {
+        abortRef.current?.abort()
+        abortRef.current = null
+        readerRef.current = null
+        setRunning(false)
+        try { await wakeRef.current?.release() } catch { /* abaikan */ }
+        wakeRef.current = null
+        if (announce) setFlash({ tone: 'info', text: 'Dijeda. Tekan Lanjutkan untuk meneruskan dari kartu yang sama.' })
+    }
+
+    useEffect(() => () => { abortRef.current?.abort() }, [])
+
+    const switchMode = async (m: 'write' | 'read') => {
+        if (running) await stop(false)
+        setMode(m)
+        setFlash(null)
+    }
+
+    const skipCurrent = () => {
+        const i = currentRef.current
+        if (i < 0) return
+        updateItem(i, { status: 'error', note: 'dilewati' })
+        const next = nextPending(queueRef.current, i + 1)
+        setCurrentBoth(next === i ? -1 : next)
+        lastUidRef.current = null
+    }
+
+    const retryFailed = () => {
+        const q = queueRef.current.map(it => (it.status === 'error' ? { ...it, status: 'pending' as const, note: undefined } : it))
+        setQueueBoth(q)
+        setCurrentBoth(nextPending(q, 0))
+        setFlash(null)
+    }
+
+    const copyAll = async () => {
+        await navigator.clipboard.writeText(queue.map(q => q.url).join('\n'))
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1800)
+    }
+
+    const isRiskyOrigin = /localhost|127\.0\.0\.1|vercel\.app/.test(origin)
+
+    // ─── Tampilan ───
+    return (
+        <div className="min-h-screen bg-canvas font-kabut text-ink">
+            <div className="mx-auto max-w-[720px] px-5 pb-[160px] pt-5">
+                <div className="flex items-center justify-between gap-3">
+                    <Link href="/admin" className={PILL}><ArrowLeft className="h-4 w-4" strokeWidth={1.8} /> Admin</Link>
+                    <button onClick={() => void load()} disabled={running} className={PILL} aria-label="Muat ulang">
+                        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.8} />
+                    </button>
+                </div>
+
+                <header className="mt-6">
+                    <h1 className="flex items-center gap-2 text-[26px] font-semibold tracking-[-0.03em]"><Nfc className="h-6 w-6" strokeWidth={1.8} /> Tulis NFC</h1>
+                    <p className="mt-1.5 text-[13px] text-ink-2">Tekan Mulai sekali, lalu tempel kartu/jam satu per satu. Link berikutnya otomatis disiapkan.</p>
+                </header>
+
+                {/* Dukungan perangkat */}
+                {nfcSupport !== 'ok' && nfcSupport !== 'checking' && (
+                    <div role="alert" className="mt-5 rounded-card-sm bg-coral-soft px-4 py-3.5 text-[12.5px] leading-relaxed text-coral-soft-ink">
+                        <p className="flex items-center gap-2 font-semibold"><Smartphone className="h-4 w-4" strokeWidth={1.8} /> NFC web tidak tersedia di browser ini</p>
+                        {nfcSupport === 'insecure'
+                            ? <p className="mt-1">Halaman harus dibuka lewat HTTPS.</p>
+                            : <p className="mt-1">Fitur ini memakai Web NFC yang <b>hanya didukung Chrome di HP Android</b>. Safari/Chrome di iPhone tidak mengizinkan web menulis NFC. Buka halaman ini di HP Android dengan Chrome, atau pakai tombol &quot;Salin semua link&quot; di bawah.</p>}
+                    </div>
+                )}
+
+                {!tracking && (
+                    <p className="mt-4 rounded-row bg-butter/40 px-4 py-3 text-[12px] text-ink">
+                        Progres belum tersimpan ke server (migrasi <code>030_nfc_written_at.sql</code> belum dijalankan). Penulisan tetap jalan, tapi tanda &quot;sudah ditulis&quot; hilang saat halaman dimuat ulang.
+                    </p>
+                )}
+
+                {/* Mode */}
+                <div className="mt-6 grid grid-cols-2 gap-1 rounded-full bg-fill-subtle p-1">
+                    {([['write', 'Tulis massal'], ['read', 'Baca tag']] as const).map(([m, label]) => (
+                        <button key={m} onClick={() => void switchMode(m)}
+                            className={`rounded-full px-4 py-2.5 text-[13px] font-medium transition-colors ${mode === m ? 'bg-ink text-white' : 'text-ink-2 hover:text-ink'}`}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+
+                {loadError && <p role="alert" className="mt-4 rounded-row bg-coral-soft px-4 py-3 text-[12.5px] text-coral-soft-ink">{loadError}</p>}
+
+                {mode === 'write' ? (
+                    <>
+                        {/* Pilihan batch */}
+                        <section className="mt-5 rounded-card-sm bg-surface p-4 shadow-row">
+                            <label className="block text-[11.5px] font-medium text-ink-2">Batch serial</label>
+                            <select value={batchKey} disabled={running} onChange={e => { setBatchKey(e.target.value); setDeviceFilter('') }}
+                                className="mt-1.5 w-full rounded-xl bg-fill-subtle px-3 py-2.5 text-[13px] outline-none">
+                                {batches.length === 0 && <option value="">{loading ? 'Memuat…' : 'Belum ada serial'}</option>}
+                                {batches.map(b => (
+                                    <option key={b.key} value={b.key}>
+                                        {fmtDate(b.created_at)} · {b.total} serial · {b.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}{tracking ? ` · ${b.written}/${b.total} ditulis` : ''}
+                                    </option>
+                                ))}
+                            </select>
+
+                            {batch && batch.device_type_ids.length > 1 && (
+                                <>
+                                    <label className="mt-3 block text-[11.5px] font-medium text-ink-2">Jenis device (batch paket berisi lebih dari satu)</label>
+                                    <select value={deviceFilter} disabled={running} onChange={e => setDeviceFilter(e.target.value)}
+                                        className="mt-1.5 w-full rounded-xl bg-fill-subtle px-3 py-2.5 text-[13px] outline-none">
+                                        <option value="">Semua</option>
+                                        {batch.device_type_ids.map(id => <option key={id} value={id}>{deviceLabel(id || null)}</option>)}
+                                    </select>
+                                </>
+                            )}
+
+                            <div className="mt-3 space-y-2 text-[12.5px]">
+                                {tracking && (
+                                    <label className="flex items-center gap-2"><input type="checkbox" checked={skipWritten} disabled={running} onChange={e => setSkipWritten(e.target.checked)} /> Lewati yang sudah pernah ditulis</label>
+                                )}
+                                <label className="flex items-center gap-2"><input type="checkbox" checked={includeClaimed} disabled={running} onChange={e => { setIncludeClaimed(e.target.checked); setBatchKey('') }} /> Tampilkan juga serial yang sudah diaktifkan</label>
+                                <label className="flex items-center gap-2"><input type="checkbox" checked={overwriteForeign} onChange={e => setOverwriteForeign(e.target.checked)} /> Timpa tag yang berisi data lain (bukan link Gentanala)</label>
+                            </div>
+
+                            <p className={`mt-3 break-all text-[11.5px] ${isRiskyOrigin ? 'font-semibold text-coral-soft-ink' : 'text-ink-3'}`}>
+                                Link yang ditulis: {origin}/tap/…
+                                {isRiskyOrigin && ' — ini bukan domain produksi! Link di kartu fisik akan mengarah ke sini. Buka halaman ini dari domain utama.'}
+                            </p>
+                        </section>
+
+                        {/* Panel sesi */}
+                        <section className={`mt-4 rounded-card-sm p-5 shadow-row ${running ? 'bg-ink text-white' : 'bg-surface'}`}>
+                            <div className="flex items-baseline justify-between">
+                                <p className="text-[12px] font-medium opacity-70">Progres</p>
+                                <p className="text-[12px] opacity-70">{doneCount} / {queue.length}</p>
+                            </div>
+                            <div className={`mt-2 h-2 overflow-hidden rounded-full ${running ? 'bg-white/15' : 'bg-fill-subtle'}`}>
+                                <div className="h-full rounded-full bg-success-soft-ink transition-all" style={{ width: `${queue.length ? (doneCount / queue.length) * 100 : 0}%` }} />
+                            </div>
+
+                            <div className="mt-5 text-center">
+                                {currentItem ? (
+                                    <>
+                                        <p className="text-[12px] opacity-70">{running ? (busy ? 'Menulis…' : 'Tempelkan tag untuk') : 'Berikutnya'}</p>
+                                        <p className="mt-1 text-[34px] font-semibold tracking-[-0.03em]">#{current + 1}</p>
+                                        <p className="font-mono text-[12px] opacity-70">{currentItem.serial_uuid}</p>
+                                        {running && (
+                                            <div className="mx-auto mt-4 flex h-16 w-16 items-center justify-center rounded-full bg-white/10">
+                                                {busy ? <Loader2 className="h-7 w-7 animate-spin" strokeWidth={1.8} /> : <ScanLine className="h-7 w-7 animate-pulse" strokeWidth={1.8} />}
+                                            </div>
+                                        )}
+                                    </>
+                                ) : (
+                                    <p className="py-4 text-[13px] opacity-70">{queue.length ? 'Semua tag di antrean sudah ditulis.' : 'Tidak ada serial di antrean.'}</p>
+                                )}
+                            </div>
+
+                            {flash && (
+                                <p role="status" className={`mt-4 rounded-xl px-3.5 py-2.5 text-[12.5px] ${{
+                                    ok: 'bg-success-soft text-success-soft-ink',
+                                    warn: 'bg-butter/60 text-ink',
+                                    err: 'bg-coral-soft text-coral-soft-ink',
+                                    info: running ? 'bg-white/10 text-white' : 'bg-fill-subtle text-ink-2',
+                                }[flash.tone]}`}>{flash.text}</p>
+                            )}
+
+                            <div className="mt-4 flex flex-wrap justify-center gap-2">
+                                {running ? (
+                                    <>
+                                        <button onClick={() => void stop()} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[13px] font-semibold text-ink"><Pause className="h-4 w-4" strokeWidth={2} /> Jeda</button>
+                                        <button onClick={skipCurrent} disabled={busy || !currentItem} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-3 text-[12.5px] font-medium disabled:opacity-40"><SkipForward className="h-4 w-4" strokeWidth={1.8} /> Lewati</button>
+                                    </>
+                                ) : currentItem && (
+                                    <button onClick={() => void start('write')} disabled={nfcSupport !== 'ok'}
+                                        className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-[13px] font-semibold text-white disabled:opacity-40">
+                                        <Play className="h-4 w-4" strokeWidth={2} /> {doneCount > 0 ? 'Lanjutkan' : 'Mulai tulis'}
+                                    </button>
+                                )}
+                                {!running && queue.some(q => q.status === 'error') && (
+                                    <button onClick={retryFailed} className={PILL}><RotateCcw className="h-4 w-4" strokeWidth={1.8} /> Ulangi yang gagal</button>
+                                )}
+                                {!running && queue.length > 0 && (
+                                    <button onClick={() => void copyAll()} className={PILL}>{copied ? <Check className="h-4 w-4" strokeWidth={1.8} /> : <Copy className="h-4 w-4" strokeWidth={1.8} />} Salin semua link</button>
+                                )}
+                            </div>
+                        </section>
+
+                        {/* Daftar antrean */}
+                        {queue.length > 0 && (
+                            <ol className="mt-4 max-h-[50vh] overflow-y-auto rounded-card-sm bg-surface p-2 shadow-row">
+                                {queue.map((it, i) => (
+                                    <li key={it.id} ref={i === current ? currentItemRef : undefined}
+                                        className={`flex items-center gap-3 rounded-xl px-3 py-2 ${i === current ? 'bg-fill-subtle' : ''}`}>
+                                        <span className="w-8 shrink-0 text-right text-[11.5px] text-ink-3">#{i + 1}</span>
+                                        {it.status === 'done'
+                                            ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success-soft-ink" strokeWidth={2} />
+                                            : it.status === 'error'
+                                                ? <XCircle className="h-4 w-4 shrink-0 text-coral" strokeWidth={2} />
+                                                : <Circle className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={1.8} />}
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate font-mono text-[11.5px]">{it.serial_uuid}</span>
+                                            {it.note && <span className="block text-[11px] text-ink-2">{it.note}</span>}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ol>
+                        )}
+
+                        <details className="mt-4 rounded-card-sm bg-surface px-4 py-3 text-[12px] leading-relaxed text-ink-2 shadow-row">
+                            <summary className="cursor-pointer font-medium text-ink">Tips biar lancar</summary>
+                            <ul className="mt-2 list-disc space-y-1 pl-4">
+                                <li>Pakai Chrome di HP Android, NFC aktif, layar tetap menyala (halaman ini mencoba menahan layar tetap hidup).</li>
+                                <li>Tempel tag ke area NFC (biasanya tengah/atas punggung HP), tahan ±1 detik sampai bergetar, lalu angkat.</li>
+                                <li>Tag yang sama tidak akan ditulis dua kali: tag yang sudah berisi link serial akan dilewati otomatis.</li>
+                                <li>Kalau gagal, tempel ulang tag yang sama — antrean tidak maju sampai berhasil.</li>
+                            </ul>
+                        </details>
+                    </>
+                ) : (
+                    // ─── Mode baca ───
+                    <section className={`mt-5 rounded-card-sm p-5 shadow-row ${running ? 'bg-ink text-white' : 'bg-surface'}`}>
+                        <div className="flex justify-center">
+                            {running ? (
+                                <button onClick={() => void stop(false)} className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[13px] font-semibold text-ink"><Pause className="h-4 w-4" strokeWidth={2} /> Berhenti</button>
+                            ) : (
+                                <button onClick={() => void start('read')} disabled={nfcSupport !== 'ok'} className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-[13px] font-semibold text-white disabled:opacity-40"><ScanLine className="h-4 w-4" strokeWidth={2} /> Mulai baca</button>
+                            )}
+                        </div>
+                        {running && !lastRead && <p className="mt-4 text-center text-[12.5px] opacity-70">Tempelkan tag…</p>}
+                        {lastRead && <ReadResult key={lastRead.at} read={lastRead} serials={serials} deviceLabel={deviceLabel} dark={running} />}
+                    </section>
+                )}
+            </div>
+        </div>
+    )
+}
+
+function ReadResult({ read, serials, deviceLabel, dark }: {
+    read: { uid: string | null; contents: string[] }
+    serials: Serial[]
+    deviceLabel: (id: string | null) => string
+    dark: boolean
+}) {
+    const serialUuid = read.contents.map(serialFromUrl).find(Boolean) || null
+    const match = serialUuid ? serials.find(s => s.serial_uuid.toLowerCase() === serialUuid) : null
+    const box = dark ? 'bg-white/10' : 'bg-fill-subtle'
+    return (
+        <div className={`mt-4 space-y-2 rounded-xl p-4 text-[12.5px] ${box}`}>
+            <p><span className="opacity-60">UID tag:</span> <span className="font-mono">{read.uid || '—'}</span></p>
+            {read.contents.length === 0
+                ? <p className="flex items-center gap-2"><AlertTriangle className="h-4 w-4" strokeWidth={1.8} /> Tag kosong / belum berformat.</p>
+                : read.contents.map((c, i) => <p key={i} className="break-all"><span className="opacity-60">Isi:</span> {c}</p>)}
+            {serialUuid && (match ? (
+                <p className="flex items-center gap-2 font-medium">
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
+                    Serial terdaftar · {deviceLabel(match.device_type_id)} · {match.is_claimed ? 'sudah diaktifkan' : 'belum diaktifkan'}
+                </p>
+            ) : (
+                <p className="flex items-center gap-2"><AlertTriangle className="h-4 w-4" strokeWidth={1.8} /> Link serial Gentanala, tapi tidak ada di daftar yang bisa Anda akses.</p>
+            ))}
+            {read.contents[0]?.startsWith('http') && (
+                <a href={read.contents[0]} target="_blank" rel="noreferrer" className="inline-block underline">Buka link</a>
+            )}
+        </div>
+    )
+}
