@@ -47,7 +47,8 @@ API key) hanya di sana, tidak di GitHub dan tidak di repo.
 2. **Cutover ke `my.gentanala.com`**
    - H-1: catat record `my` yang sekarang (ke Vercel), turunkan TTL ke 300.
    - Ganti `NEXT_PUBLIC_SITE_URL` ke `https://my.gentanala.com`, build ulang.
-   - Environment project: `BIOLINK_DOMAIN=my.gentanala.com`, update project.
+   - Di compose project (hPanel → Docker Manager → biolink-pro), ganti
+     `Host(`new.gentanala.com`)` menjadi `Host(`my.gentanala.com`)`, lalu deploy.
    - Ganti record `my` → A record ke IP VPS. Traefik mengambil sertifikat
      dalam 1–2 menit setelah DNS sampai.
    - Google OAuth redirect URI `https://my.gentanala.com/api/calendar/callback`
@@ -57,12 +58,12 @@ API key) hanya di sana, tidak di GitHub dan tidak di repo.
 ## Rollback
 
 - Domain: kembalikan record `my` ke nilai Vercel yang dicatat.
-- Versi: set `BIOLINK_IMAGE=ghcr.io/rezanje/biolink-pro:<commit sebelumnya>`
-  di environment project, lalu update project.
+- Versi: di compose project, ganti `image:` ke
+  `ghcr.io/rezanje/biolink-pro:<commit sebelumnya>`, lalu deploy.
 
 ## Catatan
 
-- `APP_ENV=production` diset di compose. Kode memakai `APP_ENV`, lalu
+- `APP_ENV=production` diset di environment project. Kode memakai `APP_ENV`, lalu
   `VERCEL_ENV`; kalau dua-duanya kosong, build produksi tetap dianggap
   production, jadi `/api/ar/status` tidak pernah terbuka tanpa sengaja.
 - Supabase paket gratis: database 500 MB, egress 5 GB/bulan, 50 ribu user
