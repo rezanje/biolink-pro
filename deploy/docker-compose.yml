@@ -1,0 +1,33 @@
+# Dijalankan di VPS dari folder /opt/biolink-pro (file ini disalin oleh workflow deploy).
+# Nilai ${...} diambil dari file .env di folder yang sama (contoh: deploy/env.example).
+services:
+  biolink:
+    image: ${BIOLINK_IMAGE:-ghcr.io/rezanje/biolink-pro:latest}
+    container_name: biolink-pro
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+    # Batas supaya lonjakan traffic biolink tidak menghabiskan resource ERP, website dan AI agent.
+    cpus: ${BIOLINK_CPUS:-1.0}
+    mem_limit: ${BIOLINK_MEMORY:-1g}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK}
+      - traefik.http.routers.biolink.rule=Host(`${BIOLINK_DOMAIN}`)
+      - traefik.http.routers.biolink.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.biolink.tls=true
+      - traefik.http.routers.biolink.tls.certresolver=${TRAEFIK_CERTRESOLVER}
+      - traefik.http.services.biolink.loadbalancer.server.port=3000
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK}
