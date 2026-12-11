@@ -1,4 +1,4 @@
-// Uji 031 (tema kartu edisi event) di Postgres lokal, data dummy saja.
+// Uji 031 (tema kartu edisi event) dan 032 (Rocket Series otomatis nyala) di Postgres lokal, data dummy saja.
 // Usage: NFC_PG_TOOLS=<folder dengan embedded-postgres dan pg terpasang> node supabase/tests/event-theme/run.mjs .
 import fs from 'node:fs'
 import path from 'node:path'
@@ -20,6 +20,8 @@ const M028 = read('supabase/migrations/028_profile_read_scope.sql')
 const M022 = read('supabase/migrations/022_device_types_and_events.sql')
 const M031 = read('supabase/migrations/031_event_card_theme.sql')
 const RB031 = read('supabase/rollback/031_event_card_theme_rollback.sql')
+const M032 = read('supabase/migrations/032_rocket_greeting_auto.sql')
+const RB032 = read('supabase/rollback/032_rocket_greeting_auto_rollback.sql')
 
 const U = { owner: 'a0000000-0000-0000-0000-000000000001', other: 'a0000000-0000-0000-0000-000000000002', admin: 'a0000000-0000-0000-0000-000000000003',
   newbie: 'a0000000-0000-0000-0000-000000000006', fresh: 'a0000000-0000-0000-0000-000000000008', b2b: 'a0000000-0000-0000-0000-000000000009',
@@ -94,6 +96,8 @@ for (const fn of ['nfc_profile_visible', 'nfc_public_profile_by_owner']) {
   await c.query(m[0])
   await c.query(`GRANT EXECUTE ON FUNCTION public.${fn} TO anon, authenticated`)
 }
+// Kolom sapaan spesial versi produksi (009, 011).
+await c.query(`ALTER TABLE public.profiles ADD COLUMN enable_special_greeting_anim boolean DEFAULT false, ADD COLUMN selected_special_greeting_anim text`)
 await c.query(M022)
 check('setup', 'migrasi 022–026 (+ fungsi kartu publik 028) jalan', true)
 
@@ -150,6 +154,40 @@ r = await as('anon', null, `SELECT public.nfc_public_event($1) j`, [EV_B])
 check('rollback', 'rollback: fungsi publik event dilepas', !!r.error)
 await c.query(M031)
 check('rollback', 'migrasi 031 bisa diterapkan lagi', await ev(U.late) === EV_B)
+
+// ---------- 032: Rocket Series otomatis nyala ----------
+const U5 = { member: 'a0000000-0000-0000-0000-000000000005', coadmin: 'a0000000-0000-0000-0000-000000000004' }
+const greet = async (uid) => (await q(`SELECT enable_special_greeting_anim is_on, selected_special_greeting_anim sel, special_editions e FROM public.profiles WHERE user_id = $1`, [uid]))[0]
+await q(`INSERT INTO public.serial_numbers (serial_uuid, product_id, special_edition, special_editions, event_id) VALUES
+  ($1, 'd0000000-0000-0000-0000-000000000001', 'rocket', '["rocket"]', $4), ($2, 'd0000000-0000-0000-0000-000000000001', 'rocket', '["rocket"]', $4),
+  ($3, 'd0000000-0000-0000-0000-000000000001', 'rocket', '["rocket"]', $4)`, [S(20), S(21), S(22), EV_B])
+// Sebelum 032: profil sudah punya edisi rocket tapi sapaannya mati; profil lain memakai sapaan Aruna.
+await q(`UPDATE public.profiles SET special_editions = '["rocket"]', enable_special_greeting_anim = false WHERE user_id = $1`, [U.b2b])
+await q(`UPDATE public.profiles SET special_editions = '["aruna"]', enable_special_greeting_anim = true, selected_special_greeting_anim = 'aruna' WHERE user_id = $1`, [U.other])
+await c.query(M032)
+check('rocket', 'migrasi 032 jalan di atas 031', true)
+let g = await greet(U.b2b)
+check('rocket', 'profil lama dengan edisi rocket: sapaan roket dinyalakan', g.is_on === true && g.sel === 'rocket', JSON.stringify(g))
+
+r = await as('authenticated', U5.member, `SELECT public.nfc_claim_serial($1) j`, [S(20)])
+g = await greet(U5.member)
+check('rocket', 'klaim kartu Rocket Series: sapaan roket langsung nyala', r.rows[0]?.j?.success && g.is_on === true && g.sel === 'rocket' && JSON.stringify(g.e).includes('rocket'), JSON.stringify({ r, g }))
+check('rocket', 'peserta tetap ditandai event', await ev(U5.member) === EV_B)
+
+r = await as('authenticated', U.other, `SELECT public.nfc_claim_serial($1) j`, [S(21)])
+g = await greet(U.other)
+check('rocket', 'sapaan spesial lain yang sudah aktif tidak diganti', r.rows[0]?.j?.success && g.is_on === true && g.sel === 'aruna' && JSON.stringify(g.e).includes('rocket'), JSON.stringify(g))
+
+r = await as('authenticated', U.fresh, `UPDATE public.profiles SET enable_special_greeting_anim = false WHERE user_id = $1`, [U5.member])
+g = await greet(U5.member)
+check('rocket', 'tidak membuka akses: pengguna lain tidak bisa mengubah sapaan peserta', g.is_on === true)
+
+await c.query(RB032)
+r = await as('authenticated', U5.coadmin, `SELECT public.nfc_claim_serial($1) j`, [S(22)])
+g = await greet(U5.coadmin)
+check('rocket', 'rollback: klaim kembali ke perilaku 031 (sapaan tidak dinyalakan)', r.rows[0]?.j?.success && g.is_on !== true && await ev(U5.coadmin) === EV_B, JSON.stringify({ r, g }))
+await c.query(M032)
+check('rocket', 'migrasi 032 bisa diterapkan lagi', (await greet(U5.coadmin)).sel === 'rocket')
 
 await c.end(); await db.stop()
 fs.rmSync(dataDir, { recursive: true, force: true })
