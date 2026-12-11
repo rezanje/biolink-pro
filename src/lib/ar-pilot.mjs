@@ -51,17 +51,29 @@ export function arModeFor({ pilotIds, previewIds, ownerUserId, viewerUserId, pro
 // server, dan hologram tetap hanya untuk pemilik yang sedang login.
 const BRANCH_PREVIEW = { branch: 'feat/ar-hologram', slugs: ['rezanje'] }
 
+/**
+ * Lingkungan deployment: APP_ENV (VPS) lebih dulu, lalu VERCEL_ENV (Vercel).
+ * Tanpa keduanya, build produksi (NODE_ENV=production) dianggap production
+ * supaya fitur khusus non-production tetap tertutup kalau env lupa diisi.
+ */
+export function deploymentEnv(env) {
+    const explicit = String(env.APP_ENV || env.VERCEL_ENV || '').trim().toLowerCase()
+    if (explicit) return explicit
+    return env.NODE_ENV === 'production' ? 'production' : 'local'
+}
+
 export function previewSlugsFor(env) {
-    if (env.VERCEL_ENV === 'production') return new Set()
+    const stage = deploymentEnv(env)
+    if (stage === 'production') return new Set()
     const slugs = String(env.AR_PREVIEW_SLUGS || '').split(',').map(s => normalizeSlug(s)).filter(Boolean)
-    if (env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === BRANCH_PREVIEW.branch) slugs.push(...BRANCH_PREVIEW.slugs)
+    if (stage === 'preview' && env.VERCEL_GIT_COMMIT_REF === BRANCH_PREVIEW.branch) slugs.push(...BRANCH_PREVIEW.slugs)
     return new Set(slugs)
 }
 
 /** Ringkasan konfigurasi tanpa nilai (untuk verifikasi deployment). */
 export function arConfigSummary(env) {
     return {
-        environment: env.VERCEL_ENV || 'local',
+        environment: deploymentEnv(env),
         pilotProfiles: parsePilotUserIds(env.AR_PILOT_USER_IDS).size,
         previewAccounts: parsePilotUserIds(env.AR_PREVIEW_USER_IDS).size,
         previewProfiles: previewSlugsFor(env).size,
