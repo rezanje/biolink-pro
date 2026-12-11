@@ -3,7 +3,8 @@ import {
     getAvailableSpecialEditions,
     getSelectedSpecialGreetingAnimation,
     shouldShowSpecialGreetingAnimation,
-    getWelcomeCloseDelay
+    getWelcomeCloseDelay,
+    getWelcomeWord
 } from './special-greeting.mjs'
 
 assert.deepEqual(
@@ -77,3 +78,11 @@ assert.equal(
 assert.equal(getWelcomeCloseDelay({ welcome_duration: 2 }), 2000)
 assert.equal(getWelcomeCloseDelay({ welcome_duration: 5 }), 5000)
 assert.equal(getWelcomeCloseDelay({}), 3000)
+
+// Rocket Series: sapaan bawaan jadi "Let's connect", kata sapaan buatan pemilik tetap dipakai.
+const rocket = { special_editions: ['rocket'], selected_special_greeting_anim: 'rocket', enable_special_greeting_anim: true }
+assert.equal(getWelcomeWord(rocket, undefined), "Let's connect")
+assert.equal(getWelcomeWord(rocket, 'Hello'), "Let's connect")
+assert.equal(getWelcomeWord(rocket, 'Halo bos'), 'Halo bos')
+assert.equal(getWelcomeWord({ ...rocket, enable_special_greeting_anim: false }, 'hello'), 'hello')
+assert.equal(getWelcomeWord({ special_editions: ['aruna'], enable_special_greeting_anim: true }, ''), 'hello')

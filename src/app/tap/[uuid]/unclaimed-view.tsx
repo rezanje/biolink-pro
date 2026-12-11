@@ -7,6 +7,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import ArunaAnimation from '@/components/special/ArunaAnimation'
 import PrabowoAnimation from '@/components/special/PrabowoAnimation'
+import RocketAnimation from '@/components/special/RocketAnimation'
 
 interface UnclaimedViewProps {
     serial: SerialWithOwner
@@ -17,7 +18,8 @@ export function UnclaimedView({ serial }: UnclaimedViewProps) {
                     serial.product?.slug === 'aruna' || 
                     serial.product?.name?.toLowerCase().includes('aruna')
     const isPrabowo = serial.special_edition === 'prabowo'
-    const hasSpecialIntro = isAruna || isPrabowo
+    const isRocket = serial.special_edition === 'rocket'
+    const hasSpecialIntro = isAruna || isPrabowo || isRocket
     const [showIntro, setShowIntro] = useState(hasSpecialIntro)
     const [isLoading, setIsLoading] = useState(false)
     const [showAuthModal, setShowAuthModal] = useState(false)
@@ -176,6 +178,17 @@ export function UnclaimedView({ serial }: UnclaimedViewProps) {
                                 />
                                 <p className="text-red-500/80 text-sm font-semibold tracking-widest uppercase mt-4 animate-pulse">
                                     Prabowo Limited Edition
+                                </p>
+                            </>
+                        )}
+                        {isRocket && (
+                            <>
+                                <RocketAnimation size={200} />
+                                <p className="mt-6 text-4xl italic tracking-[-0.02em] text-white" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
+                                    Let&apos;s connect
+                                </p>
+                                <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-[#E4485E]">
+                                    Rocket Limited Edition
                                 </p>
                             </>
                         )}

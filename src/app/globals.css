@@ -1746,6 +1746,289 @@ textarea:focus {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Rocket — tema event merah-putih (Sandination Rocket). Minimalis: kertas
+   putih hangat, garis tipis, satu warna merah sebagai aksen.
+   --------------------------------------------------------------------------- */
+.public-card[data-card-template='rocket'] {
+  --rk-paper: #fdfbfa;
+  --rk-ink: #1a1414;
+  --rk-muted: #6f6461;
+  --rk-line: #ece3e0;
+  --rk-soft: #f8f2f0;
+  --rk-red: var(--rocket-accent, #c8102e);
+  background: var(--rk-paper);
+  color: var(--rk-ink);
+  border-color: var(--rk-line);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+
+.public-card[data-card-template='rocket'] .card-scroll {
+  background: var(--rk-paper);
+}
+
+/* Kepala: pita merah tipis di atas (merah-putih), lalu tanda roket + nama event. */
+.public-card[data-card-template='rocket'] .card-rocket-header {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px 16px;
+  background: var(--rk-paper);
+  border-top: 5px solid var(--rk-red);
+  border-bottom: 1px solid var(--rk-line);
+}
+
+.public-card[data-card-template='rocket'] .card-rocket-wordmark {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  color: var(--rk-red);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  text-transform: uppercase;
+}
+
+.public-card[data-card-template='rocket'] .card-rocket-wordmark > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.public-card[data-card-template='rocket'] .card-rocket-wordmark svg {
+  flex-shrink: 0;
+}
+
+.public-card[data-card-template='rocket'] .card-rocket-header select {
+  max-width: 112px;
+  background: var(--rk-paper);
+  color: var(--rk-ink);
+  border: 1px solid var(--rk-line);
+}
+
+.public-card[data-card-template='rocket'] .card-hero {
+  position: relative;
+  min-height: 240px;
+  background: linear-gradient(160deg, #fff 0%, var(--rk-soft) 60%, #f1e2de 100%);
+  overflow: hidden;
+}
+
+.public-card[data-card-template='rocket'] .card-hero img {
+  object-position: center 30%;
+}
+
+/* Foto memudar ke putih di bawah, bukan ke hitam. */
+.public-card[data-card-template='rocket'] .card-hero > div > div:last-child {
+  background: linear-gradient(180deg, transparent 55%, rgba(253, 251, 250, .85) 100%);
+}
+
+.public-card[data-card-template='rocket'] .card-content {
+  min-height: 0;
+  margin-top: 0;
+  padding: 30px 26px 42px;
+  background: var(--rk-paper);
+  color: var(--rk-ink);
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid var(--rk-line);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='rocket'] .card-pull-indicator {
+  display: none;
+}
+
+.public-card[data-card-template='rocket'] .card-info {
+  margin-bottom: 30px;
+  text-align: left;
+}
+
+.public-card[data-card-template='rocket'] .card-info::before {
+  content: '';
+  display: block;
+  width: 36px;
+  height: 2px;
+  margin-bottom: 22px;
+  background: var(--rk-red);
+}
+
+.public-card[data-card-template='rocket'] .card-title {
+  margin-bottom: 12px;
+  color: var(--rk-ink);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.4rem, 10vw, 3.3rem);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -.04em;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='rocket'] .card-handle {
+  justify-content: flex-start;
+  color: var(--rk-muted);
+}
+
+.public-card[data-card-template='rocket'] .card-role {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  color: var(--rk-red);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='rocket'] .card-info > div.px-2 {
+  padding: 0;
+}
+
+.public-card[data-card-template='rocket'] .card-info > div.px-2 > p {
+  color: #4a403e;
+  font-size: 15.5px;
+  line-height: 1.7;
+}
+
+.public-card[data-card-template='rocket'] .card-socials {
+  justify-content: flex-start;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.public-card[data-card-template='rocket'] .card-socials a,
+.public-card[data-card-template='rocket'] .card-actions > button:not(:first-child) {
+  color: var(--rk-ink);
+  background: #fff;
+  border: 1px solid var(--rk-line);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='rocket'] .card-socials a:hover,
+.public-card[data-card-template='rocket'] .card-actions > button:not(:first-child):hover {
+  color: var(--rk-red);
+  border-color: var(--rk-red);
+}
+
+.public-card[data-card-template='rocket'] .card-actions {
+  flex-wrap: wrap;
+  margin-bottom: 30px;
+}
+
+.public-card[data-card-template='rocket'] .card-actions > button:first-child {
+  flex-basis: 100%;
+  color: #fff !important;
+  background: var(--rk-red) !important;
+  border: 0 !important;
+  border-radius: 999px;
+  box-shadow: 0 14px 28px -18px var(--rk-red) !important;
+  backdrop-filter: none !important;
+}
+
+.public-card[data-card-template='rocket'] .card-tabs {
+  gap: 0;
+  margin-bottom: 22px;
+  padding: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--rk-line);
+  border-radius: 0;
+}
+
+.public-card[data-card-template='rocket'] .card-tabs button {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 5px;
+  color: var(--rk-muted);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  font-size: 11px;
+  letter-spacing: .08em;
+}
+
+.public-card[data-card-template='rocket'] .card-tabs button:hover,
+.public-card[data-card-template='rocket'] .card-tabs button:focus-visible {
+  color: var(--rk-ink);
+}
+
+.public-card[data-card-template='rocket'] .card-tabs button[data-active='true'] {
+  color: var(--rk-red);
+  border-bottom-color: var(--rk-red);
+}
+
+.public-card[data-card-template='rocket'] :is(.card-link, .card-file, .card-gallery) {
+  min-width: 0;
+  padding: 14px 16px;
+  background: #fff;
+  border: 1px solid var(--rk-line);
+  border-radius: 14px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='rocket'] :is(.card-link, .card-file):hover {
+  border-color: var(--rk-red);
+}
+
+.public-card[data-card-template='rocket'] .card-link > div {
+  min-width: 0;
+  gap: 12px;
+}
+
+.public-card[data-card-template='rocket'] .card-link > div > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='rocket'] .card-link > svg {
+  flex-shrink: 0;
+  color: var(--rk-red);
+}
+
+.public-card[data-card-template='rocket'] .card-link :is(h4, p) {
+  color: var(--rk-ink);
+}
+
+.public-card[data-card-template='rocket'] .card-link p {
+  color: var(--rk-muted);
+}
+
+.public-card[data-card-template='rocket'] .card-gallery {
+  padding: 0;
+}
+
+.public-card[data-card-template='rocket'] .card-file :is(h4, p, svg),
+.public-card[data-card-template='rocket'] .card-footer {
+  color: var(--rk-muted);
+}
+
+.public-card[data-card-template='rocket'] [data-event-badge] {
+  color: var(--rk-red);
+  background: var(--rk-soft);
+  border: 1px solid var(--rk-line);
+}
+
+.public-card[data-card-template='rocket'] :is(a, button, select):focus-visible {
+  outline: 2px solid var(--rk-red);
+  outline-offset: 3px;
+}
+
+@media (max-width: 360px) {
+  .public-card[data-card-template='rocket'] .card-content,
+  .public-card[data-card-template='rocket'] .card-rocket-header {
+    padding-inline: 20px;
+  }
+}
+
 /* Dashboard perusahaan bertema gelap (mis. CNY): tombol utama pakai warna
    aksen perusahaan, bukan tinta (yang di tema gelap jadi krem). */
 [data-company-mode='dark'] {

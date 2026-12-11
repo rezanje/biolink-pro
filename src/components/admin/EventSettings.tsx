@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Palette, Sparkles } from 'lucide-react'
 import type { CatalogItem } from '@/components/admin/CatalogSettings'
-import { PERSONAL_CARD_TEMPLATES, lockedEventTemplate } from '@/lib/card-design.mjs'
+import { EVENT_CARD_TEMPLATES, lockedEventTemplate } from '@/lib/card-design.mjs'
 
 export interface EventItem extends CatalogItem {
     card_template?: string | null
@@ -13,7 +13,7 @@ export interface EventItem extends CatalogItem {
 
 const FIELD = 'w-full rounded-row bg-fill-subtle px-4 py-3 text-[13px] text-ink outline-none focus:bg-surface focus:ring-1 focus:ring-ink/15 disabled:opacity-50'
 const LABEL = 'text-[11px] font-medium uppercase tracking-wider text-ink-2'
-const templateName = (id?: string | null) => PERSONAL_CARD_TEMPLATES.find((t: { id: string; name: string }) => t.id === id)?.name || id
+const templateName = (id?: string | null) => EVENT_CARD_TEMPLATES.find((t: { id: string; name: string }) => t.id === id)?.name || id
 
 /** yyyy-mm-dd di zona waktu browser, untuk input tanggal. */
 function dateInput(iso?: string | null) {
@@ -69,7 +69,7 @@ function EventRow({ item, busy, save }: { item: EventItem; busy: boolean; save: 
                 <label className={LABEL}>Tema kartu peserta
                     <select value={template} onChange={e => setTemplate(e.target.value)} className={`${FIELD} mt-1.5 normal-case tracking-normal`}>
                         <option value="">Tanpa tema event</option>
-                        {PERSONAL_CARD_TEMPLATES.map((t: { id: string; name: string }) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                        {EVENT_CARD_TEMPLATES.map((t: { id: string; name: string }) => <option key={t.id} value={t.id}>{t.name}</option>)}
                     </select>
                 </label>
                 <label className={LABEL}>Tema dikunci sampai

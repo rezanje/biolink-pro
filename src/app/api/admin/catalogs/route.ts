@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { adminSession } from '@/lib/admin-session'
-import { PERSONAL_CARD_TEMPLATES } from '@/lib/card-design.mjs'
+import { EVENT_CARD_TEMPLATES } from '@/lib/card-design.mjs'
 
 const EVENT_COLUMNS = 'id, name, is_active, card_template, theme_locked_until, badge_label'
 
@@ -9,7 +9,7 @@ function eventThemeFields(body: Record<string, unknown>): { value: Record<string
     const value: Record<string, string | null> = {}
     if ('card_template' in body) {
         const template = body.card_template
-        if (template !== null && !PERSONAL_CARD_TEMPLATES.some((t: { id: string }) => t.id === template)) return { error: 'Tema tidak dikenal' }
+        if (template !== null && !EVENT_CARD_TEMPLATES.some((t: { id: string }) => t.id === template)) return { error: 'Tema tidak dikenal' }
         value.card_template = template as string | null
     }
     if ('theme_locked_until' in body) {

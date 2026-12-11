@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, isExclusiveTemplate, canUseCardTemplate, publicCardTemplate, isCompanyTemplate, PERSONAL_CARD_TEMPLATES } from './card-design.mjs'
+import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, isExclusiveTemplate, canUseCardTemplate, publicCardTemplate, isCompanyTemplate, PERSONAL_CARD_TEMPLATES, EVENT_CARD_TEMPLATES, isEventTemplate, lockedEventTemplate } from './card-design.mjs'
 
 assert.equal(cardTemplate(undefined), 'classic')
 assert.equal(cardTemplate('dial'), 'dial')
@@ -58,3 +58,15 @@ assert.equal(canUseCardTemplate('cny', { tier: 'B2B', unlocked_templates: ['cny'
 assert.equal(publicCardTemplate('cny', { tier: 'PREMIUM' }, NOW), 'classic')
 assert.equal(publicCardTemplate('dial', { tier: 'FREE' }, NOW, 'cny'), 'cny')
 assert.equal(publicCardTemplate('dial', { tier: 'PREMIUM' }, NOW, 'bogus'), 'dial')
+
+// Tema event (mis. Rocket): tidak bisa dipilih perorangan, hanya lewat event yang masih terkunci.
+assert.equal(isEventTemplate('rocket'), true)
+assert.equal(PERSONAL_CARD_TEMPLATES.some(t => t.id === 'rocket'), false)
+assert.equal(EVENT_CARD_TEMPLATES.some(t => t.id === 'rocket'), true)
+assert.equal(EVENT_CARD_TEMPLATES.some(t => t.id === 'cny'), false)
+assert.equal(canUseCardTemplate('rocket', { tier: 'B2B', unlocked_templates: ['rocket'] }, NOW), false)
+assert.equal(publicCardTemplate('rocket', { tier: 'PREMIUM' }, NOW), 'classic')
+const rocketEvent = { card_template: 'rocket', theme_locked_until: new Date(NOW + 86400000).toISOString() }
+assert.equal(publicCardTemplate('classic', { tier: 'FREE' }, NOW, lockedEventTemplate(rocketEvent, NOW)), 'rocket')
+assert.equal(lockedEventTemplate({ ...rocketEvent, theme_locked_until: new Date(NOW - 1000).toISOString() }, NOW), null)
+assert.equal(lockedEventTemplate({ card_template: 'cny', theme_locked_until: rocketEvent.theme_locked_until }, NOW), null)

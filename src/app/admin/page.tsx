@@ -1226,6 +1226,7 @@ export default function AdminPage() {
                                                 <option value="">Standard</option>
                                                 <option value="aruna">Aruna Series</option>
                                                 <option value="prabowo">Prabowo Series</option>
+                                                <option value="rocket">Rocket Series</option>
                                             </select>
                                         </label>
                                         <label className="text-[11px] font-medium uppercase tracking-wider text-ink-2">Paket dengan
@@ -1789,8 +1790,8 @@ export default function AdminPage() {
                                                 className="w-full mt-1.5 p-3.5 bg-fill-subtle border border-hairline focus:border-ink-3 focus:ring-1 focus:ring-ink/10 transition-all rounded-row text-sm outline-none"
                                             >
                                                 <option value="">Tanpa tema (tiap karyawan pilih sendiri)</option>
-                                                {CARD_TEMPLATES.map((template: { id: string; name: string; company?: boolean }) => (
-                                                    <option key={template.id} value={template.id}>{template.name}{template.company ? ' — khusus perusahaan' : ''}</option>
+                                                {CARD_TEMPLATES.map((template: { id: string; name: string; company?: boolean; event?: boolean }) => (
+                                                    <option key={template.id} value={template.id}>{template.name}{template.company ? ' — khusus perusahaan' : template.event ? ' — tema event' : ''}</option>
                                                 ))}
                                             </select>
                                             <p className="text-[11px] text-ink-3 mt-1.5 ml-1">Semua kartu & jam karyawan perusahaan ini tampil dengan tema ini, apa pun pilihan pribadinya.</p>
