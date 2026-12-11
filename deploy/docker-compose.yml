@@ -2,7 +2,7 @@
 # Pola sama dengan gentanala-erp: Traefik jalan dengan network_mode: host dan
 # provider Docker, jadi container cukup di network default project-nya
 # (biolink-pro_default) tanpa membuka port ke host.
-# Tanpa variabel ${...}: editor hPanel tidak bisa memprosesnya.
+# Tanpa variabel ${...} dan env_file dalam bentuk daftar: syarat editor hPanel.
 # Saat cutover, ganti new.gentanala.com di label router menjadi my.gentanala.com.
 # Environment (kunci rahasia) diisi di hPanel, contoh: deploy/env.example.
 
@@ -12,12 +12,14 @@ services:
   biolink:
     image: ghcr.io/rezanje/biolink-pro:latest
     pull_policy: always
-    env_file: .env
+    env_file:
+      - .env
     restart: unless-stopped
     mem_limit: 1g
     cpus: 1.0
     pids_limit: 512
-    cap_drop: [ALL]
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     logging:
