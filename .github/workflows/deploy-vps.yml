@@ -11,7 +11,7 @@ name: Build image VPS
 on:
   push:
     branches: [main, claude/magical-lovelace-4tpf5g]
-    paths-ignore: ['docs/**', '**/*.md']
+    paths-ignore: ['docs/**', '**/*.md', 'deploy/**']
   workflow_dispatch:
 
 concurrency:

@@ -2,19 +2,18 @@
 # Pola sama dengan gentanala-erp: Traefik jalan dengan network_mode: host dan
 # provider Docker, jadi container cukup di network default project-nya
 # (biolink-pro_default) tanpa membuka port ke host.
-# Variabel di .env (environment project di Docker Manager), contoh: deploy/env.example.
+# Tanpa variabel ${...}: editor hPanel tidak bisa memprosesnya.
+# Saat cutover, ganti new.gentanala.com di label router menjadi my.gentanala.com.
+# Environment (kunci rahasia) diisi di hPanel, contoh: deploy/env.example.
 
 name: biolink-pro
 
 services:
   biolink:
-    image: ${BIOLINK_IMAGE:-ghcr.io/rezanje/biolink-pro:latest}
+    image: ghcr.io/rezanje/biolink-pro:latest
     pull_policy: always
     env_file: .env
-    environment:
-      APP_ENV: production
     restart: unless-stopped
-    # Batas supaya lonjakan traffic biolink tidak menghabiskan resource ERP, website dan AI agent.
     mem_limit: 1g
     cpus: 1.0
     pids_limit: 512
@@ -29,7 +28,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=biolink-pro_default
-      - traefik.http.routers.biolink-pro.rule=Host(`${BIOLINK_DOMAIN}`)
+      - traefik.http.routers.biolink-pro.rule=Host(`new.gentanala.com`)
       - traefik.http.routers.biolink-pro.entrypoints=websecure
       - traefik.http.routers.biolink-pro.tls=true
       - traefik.http.routers.biolink-pro.tls.certresolver=letsencrypt
