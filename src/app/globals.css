@@ -2029,6 +2029,256 @@ textarea:focus {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Asta — kartu jam Asta (NFC native). Dial kayu dengan 12 lubang, titik oren
+   dan krem. Terang = kertas krem, gelap = kayu. Polos, tanpa kaca/blur.
+   --------------------------------------------------------------------------- */
+.public-card[data-card-template='asta'] {
+  --as-paper: #f4f2ec;
+  --as-panel: #ffffff;
+  --as-ink: #1a1613;
+  --as-muted: #6b5d52;
+  --as-line: #e4ded2;
+  --as-wood: #3a271d;
+  --as-on-wood: #f4f2ec;
+  --as-orange: var(--asta-accent, #ee8a2e);
+  background: var(--as-paper);
+  color: var(--as-ink);
+  border-color: var(--as-line);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+
+.public-card[data-card-template='asta'][data-card-mode='dark'] {
+  --as-paper: #2c1e16;
+  --as-panel: #3a291f;
+  --as-ink: #f4f2ec;
+  --as-muted: #d0c3b4;
+  --as-line: #4b372b;
+  --as-wood: #f4f2ec;
+  --as-on-wood: #2c1e16;
+}
+
+.public-card[data-card-template='asta'] .card-scroll,
+.public-card[data-card-template='asta'] .card-asta-hero {
+  background: var(--as-paper);
+}
+
+/* Kayu gelap: dial diberi cincin krem tipis supaya tidak tenggelam di latar kayu. */
+.public-card[data-card-template='asta'][data-card-mode='dark'] [data-asta-dial] {
+  box-shadow: 0 0 0 1.5px rgba(244, 242, 236, .16), 0 18px 36px rgba(0, 0, 0, .45) !important;
+}
+
+.public-card[data-card-template='asta'] .card-asta-header {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px 4px;
+  background: var(--as-paper);
+  color: var(--as-ink);
+}
+
+.public-card[data-card-template='asta'] .card-asta-header select {
+  max-width: 112px;
+  background: var(--as-paper);
+  color: var(--as-ink);
+  border: 1px solid var(--as-line);
+}
+
+.public-card[data-card-template='asta'] .card-content {
+  min-height: 0;
+  margin-top: 0;
+  padding: 8px 22px 42px;
+  background: var(--as-paper);
+  color: var(--as-ink);
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='asta'] .card-pull-indicator {
+  display: none;
+}
+
+/* Foto kecil di kiri nama, nama dan peran di kanannya. */
+.public-card[data-card-template='asta'] .card-info {
+  margin-bottom: 26px;
+  text-align: left;
+}
+
+.public-card[data-card-template='asta'] .card-info::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+
+.public-card[data-card-template='asta'] .card-asta-portrait {
+  float: left;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 2px 14px 10px 0;
+  border-radius: 50%;
+  background: var(--as-line);
+  color: var(--as-muted);
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.public-card[data-card-template='asta'] .card-title {
+  margin-bottom: 2px;
+  color: var(--as-ink);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='asta'] .card-handle {
+  margin-bottom: 6px;
+  color: var(--as-muted);
+  letter-spacing: .04em;
+  text-transform: none;
+}
+
+.public-card[data-card-template='asta'] .card-role {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  color: var(--as-muted);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='asta'] .card-info > div.px-2 {
+  clear: both;
+  padding: 0;
+}
+
+.public-card[data-card-template='asta'] .card-info > div.px-2 > p,
+.public-card[data-card-template='asta'] .card-info > div.px-2 > button {
+  color: var(--as-ink);
+  opacity: .82;
+}
+
+.public-card[data-card-template='asta'] .card-socials {
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.public-card[data-card-template='asta'] .card-socials a {
+  width: 48px;
+  height: 48px;
+  color: var(--as-on-wood);
+  background: var(--as-wood);
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='asta'] .card-actions {
+  margin-bottom: 28px;
+}
+
+.public-card[data-card-template='asta'] .card-actions > button,
+.public-card[data-card-template='asta'] .card-actions > div > button {
+  color: var(--as-wood) !important;
+  background: transparent !important;
+  border: 1.5px solid var(--as-wood) !important;
+  border-radius: 999px;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+.public-card[data-card-template='asta'] .card-actions > button:first-child {
+  color: var(--as-on-wood) !important;
+  background: var(--as-wood) !important;
+}
+
+.public-card[data-card-template='asta'] .card-tabs {
+  margin-bottom: 18px;
+  padding: 4px;
+  background: var(--as-panel);
+  border: 1px solid var(--as-line);
+  border-radius: 999px;
+}
+
+.public-card[data-card-template='asta'] .card-tabs button {
+  min-width: 0;
+  color: var(--as-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='asta'] .card-tabs button[data-active='true'] {
+  color: var(--as-on-wood);
+  background: var(--as-wood);
+}
+
+.public-card[data-card-template='asta'] :is(.card-link, .card-file, .card-gallery) {
+  min-width: 0;
+  background: var(--as-panel);
+  border: 1px solid var(--as-line);
+  border-radius: 18px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.public-card[data-card-template='asta'] :is(.card-link, .card-file):hover {
+  border-color: var(--as-orange);
+}
+
+.public-card[data-card-template='asta'] .card-link > div {
+  min-width: 0;
+}
+
+.public-card[data-card-template='asta'] .card-link > div > div:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-card[data-card-template='asta'] .card-link :is(h4) {
+  color: var(--as-ink);
+}
+
+.public-card[data-card-template='asta'] .card-link p,
+.public-card[data-card-template='asta'] .card-link > svg,
+.public-card[data-card-template='asta'] .card-file :is(h4, p, svg),
+.public-card[data-card-template='asta'] .card-footer {
+  color: var(--as-muted);
+}
+
+.public-card[data-card-template='asta'] .card-gallery {
+  padding: 0;
+}
+
+.public-card[data-card-template='asta'] [data-event-badge] {
+  color: var(--as-ink);
+  background: var(--as-panel);
+  border: 1px solid var(--as-line);
+}
+
+.public-card[data-card-template='asta'] :is(a, button, select):focus-visible {
+  outline: 2px solid var(--as-orange);
+  outline-offset: 3px;
+}
+
+@media (max-width: 360px) {
+  .public-card[data-card-template='asta'] .card-content,
+  .public-card[data-card-template='asta'] .card-asta-header {
+    padding-inline: 18px;
+  }
+}
+
 /* Dashboard perusahaan bertema gelap (mis. CNY): tombol utama pakai warna
    aksen perusahaan, bukan tinta (yang di tema gelap jadi krem). */
 [data-company-mode='dark'] {

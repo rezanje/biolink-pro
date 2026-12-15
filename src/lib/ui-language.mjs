@@ -219,6 +219,8 @@ export const UI_MESSAGES = {
     'Classic': ['Klasik', '经典'],
     'Atelier': ['Atelier', 'Atelier'],
     'Dial': ['Dial', 'Dial'],
+    'Asta': ['Asta', 'Asta'],
+    'Wooden Asta dial with orange and cream hands': ['Dial kayu Asta dengan jarum oren dan krem', '木质 Asta 表盘，橙色与米色指针'],
     'The original Gentanala card': ['Kartu Gentanala asli', '原版 Gentanala 名片'],
     'Portrait-led and editorial': ['Potret editorial yang hangat', '以肖像为主的编辑式设计'],
     'Watch-inspired and precise': ['Terinspirasi jam, rapi dan tegas', '腕表灵感，精致有序'],

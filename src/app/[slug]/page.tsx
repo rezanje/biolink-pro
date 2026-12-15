@@ -14,6 +14,7 @@ import { trackProfileView, trackLinkClick } from '@/lib/analytics'
 import ArunaAnimation from '@/components/special/ArunaAnimation'
 import PrabowoAnimation from '@/components/special/PrabowoAnimation'
 import RocketAnimation, { RocketMark } from '@/components/special/RocketAnimation'
+import AstaAnimation, { AstaDial, GentanalaWordmark } from '@/components/special/AstaAnimation'
 import AIAssistant from '@/components/profile/AIAssistant'
 import PortraitGallery from '@/components/profile/PortraitGallery'
 import Concierge from '@/components/assistant/Concierge'
@@ -418,6 +419,8 @@ function PublicProfileInner() {
     const isNeon = templateId === 'neon'
     // Rocket: tema event merah-putih, selalu terang.
     const isRocket = templateId === 'rocket'
+    // Asta: dial kayu jam Asta. Terang = krem, gelap = kayu.
+    const isAsta = templateId === 'asta'
     const isPosterTheme = isVoyage || isStatement
     const isLightMode = !isCny && (isRocket || profile.theme_mode === 'light' || profile.theme_mode === 'liquid_glass')
     const isLiquidGlass = !isRocket && profile.theme_mode === 'liquid_glass'
@@ -519,8 +522,10 @@ function PublicProfileInner() {
     const textMuted = isLightMode ? 'text-zinc-500' : 'text-white/60'
     const selectedSpecialAnimation = getSelectedSpecialGreetingAnimation(profile)
     const isRocketGreeting = shouldShowSpecialGreetingAnimation(profile) && selectedSpecialAnimation === 'rocket'
+    // Sapaan Asta: layar polos krem (atau kayu gelap), jarum berputar, tulisan sans tebal.
+    const isAstaGreeting = shouldShowSpecialGreetingAnimation(profile) && selectedSpecialAnimation === 'asta'
     // Sapaan Rocket Series: tulisan serif merah, bukan gaya mesin ketik hijau.
-    const welcomeTone = isRocketGreeting ? 'text-[#C8102E]' : isLightMode ? 'text-zinc-900' : 'text-emerald-400'
+    const welcomeTone = isRocketGreeting ? 'text-[#C8102E]' : isAstaGreeting ? isLightMode ? 'text-[#1A1613]' : 'text-[#F4F2EC]' : isLightMode ? 'text-zinc-900' : 'text-emerald-400'
 
     // ── Pet asisten ─────────────────────────────────────────────────────
     // Tidak tampil saat profil sedang mode redirect (pengunjung memang sedang
@@ -559,12 +564,12 @@ function PublicProfileInner() {
     return (
         <>
             {/* Desktop background */}
-            <div className={`hidden md:block fixed inset-0 -z-10 ${isCny ? 'bg-[#111811]' : isRocket ? 'bg-[#efe7e4]' : isNeon ? 'bg-[radial-gradient(circle_at_50%_0%,#5b1a6e_0%,#1a0830_55%,#0d0418_100%)]' : isVoyage ? isLightMode ? 'bg-[#a7b58c]' : 'bg-[#15281c]' : isStatement ? isLightMode ? 'bg-[#40ce7a]' : 'bg-[#103526]' : isPortrait ? isLightMode ? 'bg-[#f1eadb]' : 'bg-[#24211e]' : 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900'}`} />
+            <div className={`hidden md:block fixed inset-0 -z-10 ${isCny ? 'bg-[#111811]' : isRocket ? 'bg-[#efe7e4]' : isAsta ? isLightMode ? 'bg-[#e6e0d4]' : 'bg-[#1b130e]' : isNeon ? 'bg-[radial-gradient(circle_at_50%_0%,#5b1a6e_0%,#1a0830_55%,#0d0418_100%)]' : isVoyage ? isLightMode ? 'bg-[#a7b58c]' : 'bg-[#15281c]' : isStatement ? isLightMode ? 'bg-[#40ce7a]' : 'bg-[#103526]' : isPortrait ? isLightMode ? 'bg-[#f1eadb]' : 'bg-[#24211e]' : 'bg-gradient-to-br from-zinc-900 via-zinc-800 to-zinc-900'}`} />
 
             <div
                 data-card-template={templateId}
                 data-card-expanded={isPortrait && portraitExpanded ? 'true' : 'false'}
-                style={isPortrait || isPosterTheme || isCny || isRocket ? { '--portrait-accent': primaryColor, '--poster-accent': primaryColor, '--cny-accent': primaryColor, '--rocket-accent': primaryColor } as CSSProperties : undefined}
+                style={isPortrait || isPosterTheme || isCny || isRocket || isAsta ? { '--portrait-accent': primaryColor, '--poster-accent': primaryColor, '--cny-accent': primaryColor, '--rocket-accent': primaryColor, '--asta-accent': primaryColor } as CSSProperties : undefined}
                 data-card-font={fontPair}
                 data-card-mode={profile.theme_mode}
                 onClickCapture={designPreview ? event => {
@@ -591,7 +596,9 @@ function PublicProfileInner() {
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.6 }}
                             className="fixed md:absolute inset-0 z-[200] flex items-center justify-center"
-                            style={{
+                            style={isAstaGreeting ? {
+                                background: isLightMode ? '#F4F2EC' : '#2C1E16',
+                            } : {
                                 background: isLightMode
                                     ? 'rgba(255, 255, 255, 0.6)'
                                     : 'rgba(0, 0, 0, 0.4)',
@@ -612,6 +619,9 @@ function PublicProfileInner() {
                                 {petIntroDone && isRocketGreeting && (
                                     <RocketAnimation size={200} />
                                 )}
+                                {petIntroDone && isAstaGreeting && (
+                                    <AstaAnimation size={220} />
+                                )}
 
                                 {petIntroDone && (
                                 <motion.span
@@ -622,6 +632,11 @@ function PublicProfileInner() {
                                         fontFamily: "Georgia, 'Times New Roman', serif",
                                         fontWeight: 400,
                                         fontStyle: 'italic',
+                                        letterSpacing: '-0.02em',
+                                    } : isAstaGreeting ? {
+                                        fontFamily: "var(--font-inter), system-ui, sans-serif",
+                                        fontWeight: 700,
+                                        fontStyle: 'normal',
                                         letterSpacing: '-0.02em',
                                     } : {
                                         fontFamily: "var(--font-mono), 'JetBrains Mono', 'Fira Code', 'Courier New', monospace",
@@ -658,6 +673,10 @@ function PublicProfileInner() {
                             : <span className="card-cny-wordmark">{cnyCompanyName}</span>}
                         <UiLanguageSelect />
                     </header>}
+                    {isAsta && <header className="card-asta-header">
+                        <GentanalaWordmark className="text-[17px]" />
+                        <UiLanguageSelect />
+                    </header>}
                     {isRocket && <header className="card-rocket-header">
                         <span className="card-rocket-wordmark">
                             <RocketMark size={22} />
@@ -666,8 +685,13 @@ function PublicProfileInner() {
                     </header>}
 
                     {/* Hero Photo — STICKY, stays fixed while card scrolls over it */}
-                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : isRocket ? 'min(44vh, 380px)' : '55vh' }}>
-                        {profile.avatar_url ? (
+                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : isRocket ? 'min(44vh, 380px)' : isAsta ? 'min(40vh, 340px)' : '55vh' }}>
+                        {isAsta ? (
+                            // Asta: dial jam jadi pahlawan kartu; foto pindah ke samping nama.
+                            <div className="card-asta-hero flex h-full w-full items-center justify-center">
+                                <AstaDial size={200} />
+                            </div>
+                        ) : profile.avatar_url ? (
                             <div className="relative w-full h-full">
                                 <img
                                     src={profile.avatar_url}
@@ -707,7 +731,7 @@ function PublicProfileInner() {
                             {isPortrait ? <button type="button" className="card-portrait-toggle flex h-9 w-12 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setPortraitExpanded(current => !current)} aria-label={portraitExpanded ? t('Show portrait') : t('Expand profile')} aria-expanded={portraitExpanded}><ChevronDown className={`h-5 w-5 ${portraitExpanded ? '' : 'rotate-180'}`} /></button> : <div className={`w-10 h-1 rounded-full ${isLightMode ? 'bg-zinc-300' : 'bg-white/20'}`} />}
                         </div>
 
-                        {!isVoyage && !isCny && !isRocket && <div className="card-language mb-5 flex justify-end"><UiLanguageSelect /></div>}
+                        {!isVoyage && !isCny && !isRocket && !isAsta && <div className="card-language mb-5 flex justify-end"><UiLanguageSelect /></div>}
 
                         {/* Profile Info */}
                         <div className="card-info text-center mb-8">
@@ -718,6 +742,12 @@ function PublicProfileInner() {
                                     <img src={profile.avatar_url} alt="" className={`h-full w-full rounded-full object-cover ${isGrayscale ? 'grayscale' : ''}`} />
                                 ) : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}
                             </div>}
+                            {isAsta && (
+                                <div className="card-asta-portrait" aria-hidden="true">
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    {profile.avatar_url ? <img src={profile.avatar_url} alt="" className={`h-full w-full rounded-full object-cover ${isGrayscale ? 'grayscale' : ''}`} /> : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}
+                                </div>
+                            )}
                             {templateId === 'dial' && (
                                 <div className="card-dial-portrait" aria-hidden="true">
                                     {profile.avatar_url ? <img src={profile.avatar_url} alt="" className={`h-full w-full rounded-full object-cover ${isGrayscale ? 'grayscale' : ''}`} /> : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}

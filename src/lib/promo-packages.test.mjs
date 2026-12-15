@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { promoPackagePayload, describePromoPackage, promoPackageStatus, emptyPromoPackage, PROMO_TEMPLATES } from './promo-packages.mjs'
 
-assert.deepEqual(PROMO_TEMPLATES.map(t => t.id), ['neon'])
+assert.deepEqual(PROMO_TEMPLATES.map(t => t.id), ['neon', 'asta'])
 assert.equal(promoPackagePayload({ ...emptyPromoPackage(), name: ' ' }).error, 'Nama paket wajib diisi')
 assert.equal(promoPackagePayload({ ...emptyPromoPackage(), name: 'X', premium_days: 0 }).error, 'Lama Premium harus 1–3650 hari')
 assert.equal(promoPackagePayload({ ...emptyPromoPackage(), name: 'X', starts_at: '2026-12-02T00:00', ends_at: '2026-12-01T00:00' }).error, 'Tanggal selesai harus setelah tanggal mulai')

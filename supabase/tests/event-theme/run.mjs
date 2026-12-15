@@ -1,4 +1,4 @@
-// Uji 031 (tema kartu edisi event) dan 032 (Rocket Series otomatis nyala) di Postgres lokal, data dummy saja.
+// Uji 031 (tema kartu edisi event), 032 (Rocket Series otomatis nyala) dan 033 (Asta otomatis nyala) di Postgres lokal, data dummy saja.
 // Usage: NFC_PG_TOOLS=<folder dengan embedded-postgres dan pg terpasang> node supabase/tests/event-theme/run.mjs .
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,6 +22,8 @@ const M031 = read('supabase/migrations/031_event_card_theme.sql')
 const RB031 = read('supabase/rollback/031_event_card_theme_rollback.sql')
 const M032 = read('supabase/migrations/032_rocket_greeting_auto.sql')
 const RB032 = read('supabase/rollback/032_rocket_greeting_auto_rollback.sql')
+const M033 = read('supabase/migrations/033_asta_edition_auto.sql')
+const RB033 = read('supabase/rollback/033_asta_edition_auto_rollback.sql')
 
 const U = { owner: 'a0000000-0000-0000-0000-000000000001', other: 'a0000000-0000-0000-0000-000000000002', admin: 'a0000000-0000-0000-0000-000000000003',
   newbie: 'a0000000-0000-0000-0000-000000000006', fresh: 'a0000000-0000-0000-0000-000000000008', b2b: 'a0000000-0000-0000-0000-000000000009',
@@ -188,6 +190,48 @@ g = await greet(U5.coadmin)
 check('rocket', 'rollback: klaim kembali ke perilaku 031 (sapaan tidak dinyalakan)', r.rows[0]?.j?.success && g.is_on !== true && await ev(U5.coadmin) === EV_B, JSON.stringify({ r, g }))
 await c.query(M032)
 check('rocket', 'migrasi 032 bisa diterapkan lagi', (await greet(U5.coadmin)).sel === 'rocket')
+
+// ---------- 033: Asta otomatis nyala ----------
+const UA = { owner: 'a0000000-0000-0000-0000-000000000021', styled: 'a0000000-0000-0000-0000-000000000022', old: 'a0000000-0000-0000-0000-000000000023', late: 'a0000000-0000-0000-0000-000000000024' }
+await q(`INSERT INTO auth.users (id, email, email_confirmed_at, created_at, raw_user_meta_data) VALUES
+  ($1, 'asta1@example.test', now(), now(), '{}'), ($2, 'asta2@example.test', now(), now(), '{}'),
+  ($3, 'asta3@example.test', now(), now(), '{}'), ($4, 'asta4@example.test', now(), now(), '{}')`, [UA.owner, UA.styled, UA.old, UA.late])
+await q(`INSERT INTO public.serial_numbers (serial_uuid, product_id, special_edition, special_editions) VALUES
+  ($1, 'd0000000-0000-0000-0000-000000000001', 'asta', '["asta"]'), ($2, 'd0000000-0000-0000-0000-000000000001', 'asta', '["asta"]'),
+  ($3, 'd0000000-0000-0000-0000-000000000001', 'asta', '["asta"]')`, [S(30), S(31), S(32)])
+// Sebelum 033: profil lama sudah punya edisi asta, kartu Classic, sapaan mati.
+await q(`INSERT INTO public.profiles (user_id, slug, display_name, email, special_editions, theme) VALUES ($1, 'asta-lama', 'Asta Lama', 'asta3@example.test', '["asta"]', '{"welcome_word": "halo"}')`, [UA.old])
+// Pemilik yang sudah memilih tema sendiri (Dial).
+await q(`INSERT INTO public.profiles (user_id, slug, display_name, email, tier, theme) VALUES ($1, 'asta-gaya', 'Asta Gaya', 'asta2@example.test', 'PREMIUM', '{"template_id": "dial", "theme_mode": "dark"}')`, [UA.styled])
+const asta = async (uid) => (await q(`SELECT enable_special_greeting_anim is_on, selected_special_greeting_anim sel, unlocked_templates t, theme FROM public.profiles WHERE user_id = $1`, [uid]))[0]
+await c.query(M033)
+check('asta', 'migrasi 033 jalan di atas 032', true)
+let a = await asta(UA.old)
+check('asta', 'profil lama edisi asta: tema dibuka, sapaan nyala, kartu Classic jadi Asta', a.t.includes('asta') && a.is_on === true && a.sel === 'asta' && a.theme.template_id === 'asta' && a.theme.primary === '#EE8A2E', JSON.stringify(a))
+check('asta', 'isi tema lain tetap ada (kata sapaan)', a.theme.welcome_word === 'halo', JSON.stringify(a.theme))
+
+r = await as('authenticated', UA.owner, `SELECT public.nfc_claim_serial($1) j`, [S(30)])
+a = await asta(UA.owner)
+check('asta', 'klaim jam Asta baru: tema dibuka + dipasang, sapaan jarum Asta nyala', r.rows[0]?.j?.success && a.t.includes('asta') && a.is_on === true && a.sel === 'asta' && a.theme?.template_id === 'asta' && a.theme?.theme_mode === 'light', JSON.stringify({ r, a }))
+
+r = await as('authenticated', UA.styled, `SELECT public.nfc_claim_serial($1) j`, [S(31)])
+a = await asta(UA.styled)
+check('asta', 'tema pilihan sendiri (Dial) tidak ditimpa, tapi tema Asta tetap dibuka', r.rows[0]?.j?.success && a.theme.template_id === 'dial' && a.theme.theme_mode === 'dark' && a.t.includes('asta') && a.sel === 'asta', JSON.stringify(a))
+
+r = await as('authenticated', UA.owner, `UPDATE public.profiles SET unlocked_templates = '{}' WHERE user_id = $1`, [UA.owner])
+check('asta', 'pemilik tidak bisa mencabut/menambah tema terbuka sendiri', (await asta(UA.owner)).t.includes('asta'), r.error)
+
+r = await as('authenticated', UA.owner, `SELECT public.nfc_claim_serial($1) j`, [S(30)])
+a = await asta(UA.owner)
+check('asta', 'klaim ulang jam yang sama tidak menggandakan tema terbuka', a.t.filter((x) => x === 'asta').length === 1, JSON.stringify(a.t))
+
+await c.query(RB033)
+r = await as('authenticated', UA.late, `SELECT public.nfc_claim_serial($1) j`, [S(32)])
+a = await asta(UA.late)
+check('asta', 'rollback: klaim kembali ke perilaku 032 (tema & sapaan Asta tidak dinyalakan)', r.rows[0]?.j?.success && !(a.t || []).includes('asta') && a.is_on !== true, JSON.stringify({ r, a }))
+await c.query(M033)
+a = await asta(UA.late)
+check('asta', 'migrasi 033 bisa diterapkan lagi (backfill menangkap klaim saat rollback)', a.t.includes('asta') && a.sel === 'asta' && a.theme?.template_id === 'asta', JSON.stringify(a))
 
 await c.end(); await db.stop()
 fs.rmSync(dataDir, { recursive: true, force: true })

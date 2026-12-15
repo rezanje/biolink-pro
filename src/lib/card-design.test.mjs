@@ -70,3 +70,12 @@ const rocketEvent = { card_template: 'rocket', theme_locked_until: new Date(NOW 
 assert.equal(publicCardTemplate('classic', { tier: 'FREE' }, NOW, lockedEventTemplate(rocketEvent, NOW)), 'rocket')
 assert.equal(lockedEventTemplate({ ...rocketEvent, theme_locked_until: new Date(NOW - 1000).toISOString() }, NOW), null)
 assert.equal(lockedEventTemplate({ card_template: 'cny', theme_locked_until: rocketEvent.theme_locked_until }, NOW), null)
+
+// Asta: template eksklusif, hanya untuk profil yang sudah membukanya (jam Asta / paket promo).
+assert.equal(isExclusiveTemplate('asta'), true)
+assert.equal(PERSONAL_CARD_TEMPLATES.some(t => t.id === 'asta'), true)
+assert.equal(canUseCardTemplate('asta', { tier: 'PREMIUM' }, NOW), false)
+assert.equal(canUseCardTemplate('asta', { tier: 'FREE', unlocked_templates: ['asta'] }, NOW), true)
+assert.equal(publicCardTemplate('asta', { tier: 'FREE', unlocked_templates: ['asta'] }, NOW), 'asta')
+assert.equal(cardThemeForTemplate('asta', {}).theme_mode, 'light')
+assert.equal(cardThemeForTemplate('asta', {}).primary, '#EE8A2E')

@@ -2,6 +2,7 @@ export const SPECIAL_EDITIONS = [
     { id: 'aruna', label: 'Aruna Series', animationLabel: 'Bunga Bangkai' },
     { id: 'prabowo', label: 'Prabowo Series', animationLabel: 'Prabowo' },
     { id: 'rocket', label: 'Rocket Series', animationLabel: 'Roket' },
+    { id: 'asta', label: 'Asta', animationLabel: 'Jarum Asta' },
 ]
 
 export const WELCOME_DURATIONS = [2, 3, 5, 8]

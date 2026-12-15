@@ -8,6 +8,9 @@ export const CARD_TEMPLATES = [
     // exclusive: hanya untuk pelanggan yang dibuka lewat paket promo / admin
     // (profiles.unlocked_templates), tidak ikut Premium biasa.
     { id: 'neon', name: 'Neon Coast', description: 'Sunset neon, palm silhouettes and night-drive glow', exclusive: true },
+    // Asta: dial kayu jam Asta (NFC native). Dibuka otomatis saat jam Asta
+    // diklaim (migrasi 033) atau lewat paket promo.
+    { id: 'asta', name: 'Asta', description: 'Wooden Asta dial with orange and cream hands', exclusive: true },
     // company: hanya lewat tema perusahaan (companies.card_template), tidak
     // bisa dipilih perorangan.
     { id: 'cny', name: 'CNY', description: 'Forest-dark editorial profile for Candra Naya Lestari', company: true },
@@ -119,6 +122,7 @@ const TEMPLATE_PRESETS = {
     voyage: { theme_mode: 'light', primary: '#123D1B', font_pair: 'bold' },
     statement: { theme_mode: 'light', primary: '#16AE69', font_pair: 'condensed' },
     neon: { theme_mode: 'dark', primary: '#FF2E88', font_pair: 'bold' },
+    asta: { theme_mode: 'light', primary: '#EE8A2E', font_pair: 'classic' },
     cny: { theme_mode: 'dark', primary: '#D73A2B', font_pair: 'classic' },
     rocket: { theme_mode: 'light', primary: '#C8102E', font_pair: 'editorial' },
 }

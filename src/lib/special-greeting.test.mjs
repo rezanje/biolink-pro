@@ -86,3 +86,14 @@ assert.equal(getWelcomeWord(rocket, 'Hello'), "Let's connect")
 assert.equal(getWelcomeWord(rocket, 'Halo bos'), 'Halo bos')
 assert.equal(getWelcomeWord({ ...rocket, enable_special_greeting_anim: false }, 'hello'), 'hello')
 assert.equal(getWelcomeWord({ special_editions: ['aruna'], enable_special_greeting_anim: true }, ''), 'hello')
+
+// Asta: sapaan jarum Asta, kata sapaan tetap milik pemilik.
+assert.equal(
+    getSelectedSpecialGreetingAnimation({ special_editions: ['asta'], selected_special_greeting_anim: 'asta' }),
+    'asta'
+)
+assert.equal(
+    shouldShowSpecialGreetingAnimation({ special_editions: ['asta'], selected_special_greeting_anim: 'asta', enable_special_greeting_anim: true }),
+    true
+)
+assert.equal(getWelcomeWord({ special_editions: ['asta'], selected_special_greeting_anim: 'asta', enable_special_greeting_anim: true }, ''), 'hello')

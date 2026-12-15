@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import ArunaAnimation from '@/components/special/ArunaAnimation'
 import PrabowoAnimation from '@/components/special/PrabowoAnimation'
 import RocketAnimation from '@/components/special/RocketAnimation'
+import AstaAnimation from '@/components/special/AstaAnimation'
 
 interface UnclaimedViewProps {
     serial: SerialWithOwner
@@ -19,7 +20,8 @@ export function UnclaimedView({ serial }: UnclaimedViewProps) {
                     serial.product?.name?.toLowerCase().includes('aruna')
     const isPrabowo = serial.special_edition === 'prabowo'
     const isRocket = serial.special_edition === 'rocket'
-    const hasSpecialIntro = isAruna || isPrabowo || isRocket
+    const isAsta = serial.special_edition === 'asta'
+    const hasSpecialIntro = isAruna || isPrabowo || isRocket || isAsta
     const [showIntro, setShowIntro] = useState(hasSpecialIntro)
     const [isLoading, setIsLoading] = useState(false)
     const [showAuthModal, setShowAuthModal] = useState(false)
@@ -157,7 +159,7 @@ export function UnclaimedView({ serial }: UnclaimedViewProps) {
                         initial={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={{ duration: 0.6 }}
-                        className="fixed inset-0 z-[200] bg-zinc-950 flex flex-col items-center justify-center p-6 text-center"
+                        className={`fixed inset-0 z-[200] flex flex-col items-center justify-center p-6 text-center ${isAsta ? 'bg-[#F4F2EC]' : 'bg-zinc-950'}`}
                     >
                         {isAruna && (
                             <>
@@ -189,6 +191,17 @@ export function UnclaimedView({ serial }: UnclaimedViewProps) {
                                 </p>
                                 <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-[#E4485E]">
                                     Rocket Limited Edition
+                                </p>
+                            </>
+                        )}
+                        {isAsta && (
+                            <>
+                                <AstaAnimation size={220} />
+                                <p className="mt-10 text-4xl font-bold tracking-[-0.02em] text-[#1A1613]">
+                                    Halo.
+                                </p>
+                                <p className="mt-3 text-sm text-[#6B5D52]">
+                                    Jam Asta kamu siap dipakai
                                 </p>
                             </>
                         )}

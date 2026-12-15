@@ -1227,6 +1227,7 @@ export default function AdminPage() {
                                                 <option value="aruna">Aruna Series</option>
                                                 <option value="prabowo">Prabowo Series</option>
                                                 <option value="rocket">Rocket Series</option>
+                                                <option value="asta">Asta</option>
                                             </select>
                                         </label>
                                         <label className="text-[11px] font-medium uppercase tracking-wider text-ink-2">Paket dengan
