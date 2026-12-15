@@ -14,7 +14,7 @@ import { trackProfileView, trackLinkClick } from '@/lib/analytics'
 import ArunaAnimation from '@/components/special/ArunaAnimation'
 import PrabowoAnimation from '@/components/special/PrabowoAnimation'
 import RocketAnimation, { RocketMark } from '@/components/special/RocketAnimation'
-import AstaAnimation, { AstaDial, GentanalaWordmark } from '@/components/special/AstaAnimation'
+import AstaAnimation, { AstaTimeStrip, AstaWaves, GentanalaWordmark } from '@/components/special/AstaAnimation'
 import AIAssistant from '@/components/profile/AIAssistant'
 import PortraitGallery from '@/components/profile/PortraitGallery'
 import Concierge from '@/components/assistant/Concierge'
@@ -685,11 +685,17 @@ function PublicProfileInner() {
                     </header>}
 
                     {/* Hero Photo — STICKY, stays fixed while card scrolls over it */}
-                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : isRocket ? 'min(44vh, 380px)' : isAsta ? 'min(40vh, 340px)' : '55vh' }}>
+                    <div className="card-hero sticky top-0 w-full z-0" style={{ height: isCny ? 'min(32vh, 300px)' : isRocket ? 'min(44vh, 380px)' : isAsta ? 'min(48vh, 370px)' : '55vh' }}>
                         {isAsta ? (
-                            // Asta: dial jam jadi pahlawan kartu; foto pindah ke samping nama.
-                            <div className="card-asta-hero flex h-full w-full items-center justify-center">
-                                <AstaDial size={200} />
+                            // Asta: foto dibingkai di atas kertas berukir ombak dial Asta.
+                            <div className="card-asta-hero relative h-full w-full">
+                                <AstaWaves className="card-asta-waves absolute inset-x-0 top-[-56px] h-[300px] w-full" />
+                                <div className="card-asta-photo">
+                                    {profile.avatar_url
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        ? <img src={profile.avatar_url} alt={profile.display_name} className={`h-full w-full object-cover object-top ${isGrayscale ? 'grayscale' : ''}`} />
+                                        : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}
+                                </div>
                             </div>
                         ) : profile.avatar_url ? (
                             <div className="relative w-full h-full">
@@ -743,9 +749,9 @@ function PublicProfileInner() {
                                 ) : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}
                             </div>}
                             {isAsta && (
-                                <div className="card-asta-portrait" aria-hidden="true">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    {profile.avatar_url ? <img src={profile.avatar_url} alt="" className={`h-full w-full rounded-full object-cover ${isGrayscale ? 'grayscale' : ''}`} /> : <span>{profile.display_name?.[0]?.toUpperCase() || 'G'}</span>}
+                                <div className="card-asta-strip">
+                                    <AstaTimeStrip />
+                                    <span>{t('Tapped from Asta')}</span>
                                 </div>
                             )}
                             {templateId === 'dial' && (

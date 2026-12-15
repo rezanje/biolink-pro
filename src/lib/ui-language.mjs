@@ -220,6 +220,7 @@ export const UI_MESSAGES = {
     'Atelier': ['Atelier', 'Atelier'],
     'Dial': ['Dial', 'Dial'],
     'Asta': ['Asta', 'Asta'],
+    'Tapped from Asta': ['Di-tap dari Asta', '来自 Asta 的轻触'],
     'Wooden Asta dial with orange and cream hands': ['Dial kayu Asta dengan jarum oren dan krem', '木质 Asta 表盘，橙色与米色指针'],
     'The original Gentanala card': ['Kartu Gentanala asli', '原版 Gentanala 名片'],
     'Portrait-led and editorial': ['Potret editorial yang hangat', '以肖像为主的编辑式设计'],

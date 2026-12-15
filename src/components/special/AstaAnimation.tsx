@@ -144,3 +144,38 @@ export default function AstaAnimation({ size = 200 }: { size?: number }) {
 export function GentanalaWordmark({ className = '' }: { className?: string }) {
     return <span className={`font-bold tracking-[-0.01em] ${className}`}>Gentanala</span>
 }
+
+const ENGRAVING = Array.from({ length: 9 }, (_, i) => {
+    const y = 70 + i * 22
+    return `M-10 ${y} C60 ${y - 30} 110 ${y - 50} 170 ${y - 40} S280 ${y + 10} 400 ${y - 30}`
+})
+
+/** Ukiran ombak dial Asta, untuk latar kepala kartu. Warna ikut currentColor. */
+export function AstaWaves({ className = '' }: { className?: string }) {
+    return (
+        <svg viewBox="0 0 390 300" preserveAspectRatio="xMidYMin slice" className={className} aria-hidden="true">
+            <g fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round">
+                {ENGRAVING.map(d => <path key={d} d={d} />)}
+            </g>
+        </svg>
+    )
+}
+
+/**
+ * Strip 12 lubang Asta: titik oren di lubang jam, titik krem di lubang menit
+ * (jam pengunjung), sebagai tanda kartu dibuka dari jam Asta.
+ */
+export function AstaTimeStrip({ className = '' }: { className?: string }) {
+    const { hour, minute } = useAstaTime()
+    return (
+        <span className={`inline-flex items-center gap-[5px] rounded-full bg-[#3A271D] px-2.5 py-[7px] ${className}`} aria-hidden="true">
+            {Array.from({ length: 12 }, (_, i) => (
+                <span
+                    key={i}
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: i === hour ? '#EE8A2E' : i === minute ? '#F2ECDF' : '#1E140F' }}
+                />
+            ))}
+        </span>
+    )
+}
