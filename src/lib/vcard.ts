@@ -14,6 +14,27 @@ export interface VCardData {
     slug: string;
 }
 
+export const CANONICAL_CARD_ORIGIN = 'https://my.gentanala.com';
+
+/**
+ * Origin publik untuk link kartu yang tersimpan di kontak.
+ * NEXT_PUBLIC_SITE_URL hanya dipakai kalau itu domain sungguhan; alamat
+ * *.vercel.app, localhost, atau nilai rusak jatuh ke my.gentanala.com.
+ */
+export function publicCardBaseUrl(configured: string | undefined = process.env.NEXT_PUBLIC_SITE_URL): string {
+    if (!configured) return CANONICAL_CARD_ORIGIN;
+    try {
+        const url = new URL(configured);
+        const host = url.hostname.toLowerCase();
+        if (url.protocol !== 'https:' || host.endsWith('.vercel.app') || host === 'localhost' || host === '127.0.0.1') {
+            return CANONICAL_CARD_ORIGIN;
+        }
+        return url.origin;
+    } catch {
+        return CANONICAL_CARD_ORIGIN;
+    }
+}
+
 export function generateVCard(data: VCardData): string {
     const lines = [
         'BEGIN:VCARD',
@@ -51,9 +72,8 @@ export function generateVCard(data: VCardData): string {
         lines.push(`X-WECHAT:${data.wechat_id}`);
     }
 
-    // Add the GenHub URL
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://genhub.pro';
-    lines.push(`URL:${siteUrl}/${data.slug}`);
+    // Link kartu digital selalu pakai domain resmi, bukan alamat preview Vercel.
+    lines.push(`URL:${publicCardBaseUrl()}/${data.slug}`);
 
     // Add other social links as notes or additional URLs
     if (data.links && data.links.length > 0) {
