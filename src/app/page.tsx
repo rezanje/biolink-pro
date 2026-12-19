@@ -201,12 +201,16 @@ export default function HomePage() {
 
       {/* ─── HERO BANNER (STICKY) ─── */}
       <div ref={heroRef} className="sticky top-0 w-full h-[60vh] md:h-screen z-0">
-        <img
-          src="https://damgyhadhnirwabekbvs.supabase.co/storage/v1/object/public/public-assets/7a9c1211-b7bf-4f1d-8da5-57c3ea8e9072/banner%20home%20page%20nfc%20web.jpg"
-          alt="Gentanala NFC Watch"
-          className="w-full h-full object-cover bg-[#f0f0ec]"
-          style={{ objectPosition: 'center 30%' }}
-        />
+        {/* Previous banner: Supabase public-assets ".../banner home page nfc web.jpg" (kept in storage) */}
+        <picture className="block w-full h-full">
+          <source srcSet="/hero/home-asta.webp" type="image/webp" />
+          <img
+            src="/hero/home-asta.jpg"
+            alt="Gentanala ASTA watch beside a smartphone"
+            className="w-full h-full object-cover bg-[#f0f0ec]"
+            style={{ objectPosition: 'center 30%' }}
+          />
+        </picture>
         {/* Fade gradient responsive */}
         <div className="absolute bottom-0 left-0 right-0 h-[35%] md:h-[30%] bg-gradient-to-t from-[#f0f0ec] via-[#f0f0ec]/50 to-transparent" />
       </div>
