@@ -64,12 +64,14 @@ export function recordsToStrings(records) {
  * Putuskan apa yang dilakukan saat sebuah tag ditempel dalam mode tulis massal.
  *
  * tag:    { uid: string|null, contents: string[] }  isi tag saat ini
- * state:  { lastUid: string|null, lastAt: number, now: number, knownSerials: Set<string>, overwriteForeign: boolean }
+ * state:  { lastUid: string|null, lastAt: number, now: number, knownSerials: Set<string>, overwriteForeign: boolean,
+ *           suspect?: { uid: string|null } | null }  suspect = kartu yang penulisan link ini-nya gagal di tengah jalan
  *
  * Hasil:
  *   { action: 'write' }                     tulis link berikutnya
  *   { action: 'ignore', reason }            tag yang sama masih menempel / baru saja ditulis
  *   { action: 'skip', reason, serial? }     tag ini sudah berisi link serial kita, jangan ditimpa
+ *   { action: 'verify', reason }            link ini mungkin sudah masuk ke kartu lain, tanya dulu
  *   { action: 'confirm', reason, existing } tag berisi link lain (bukan kartu kosong)
  */
 export function decideTagAction(tag, state) {
@@ -86,15 +88,23 @@ export function decideTagAction(tag, state) {
         if (serial && state.knownSerials.has(serial)) return { action: 'skip', reason: 'already-ours', serial }
         if (serial) return { action: 'skip', reason: 'other-serial', serial }
     }
+    if (state.suspect && !(uid && uid === state.suspect.uid)) return { action: 'verify', reason: 'maybe-written' }
     if (contents.length > 0 && !state.overwriteForeign) {
         return { action: 'confirm', reason: 'foreign-content', existing: contents[0] }
     }
     return { action: 'write' }
 }
 
-/** Index item berikutnya yang belum ditulis, mulai dari `from`. -1 kalau habis. */
+/** Apakah link mungkin sudah masuk ke tag walau penulisannya error? */
+export function mayHaveWritten(errorName) {
+    return !['NotAllowedError', 'NotSupportedError', 'NotReadableError'].includes(errorName)
+}
+
+const isOpen = item => item.status !== 'done' && item.status !== 'held'
+
+/** Index item berikutnya yang boleh ditulis, mulai dari `from`. -1 kalau habis. */
 export function nextPending(queue, from = 0) {
-    for (let i = Math.max(0, from); i < queue.length; i++) if (queue[i].status !== 'done') return i
-    for (let i = 0; i < Math.min(from, queue.length); i++) if (queue[i].status !== 'done') return i
+    for (let i = Math.max(0, from); i < queue.length; i++) if (isOpen(queue[i])) return i
+    for (let i = 0; i < Math.min(from, queue.length); i++) if (isOpen(queue[i])) return i
     return -1
 }

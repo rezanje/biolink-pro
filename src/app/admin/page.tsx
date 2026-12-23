@@ -56,6 +56,7 @@ import { EventActivationSummary } from '@/components/admin/EventActivationSummar
 import { EventSettings, type EventItem } from '@/components/admin/EventSettings'
 import { PROMO_TEMPLATES } from '@/lib/promo-packages.mjs'
 import { CARD_TEMPLATES } from '@/lib/card-design.mjs'
+import { claimSerial, claimSerials } from '@/lib/nfc-claim'
 
 interface SerialWithProfile {
     id: string
@@ -68,6 +69,7 @@ interface SerialWithProfile {
     claimed_at: string | null
     owner_id: string | null
     nfc_tap_count: number
+    nfc_written_at: string | null
     created_at: string
     // Profile data (joined)
     display_name: string | null
@@ -283,6 +285,7 @@ export default function AdminPage() {
                 claimed_at: s.claimed_at,
                 owner_id: s.owner_id || null,
                 nfc_tap_count: s.nfc_tap_count || 0,
+                nfc_written_at: s.nfc_written_at || null,
                 created_at: s.created_at,
                 display_name: profile?.display_name || null,
                 email: profile?.email || null,
@@ -449,9 +452,65 @@ export default function AdminPage() {
         setTimeout(() => setCopiedId(null), 2000)
     }
 
+    const setWritten = (ids: string[], writtenAt: string) => {
+        const got = new Set(ids)
+        setSerials(prev => prev.map(s => (got.has(s.id) ? { ...s, nfc_written_at: writtenAt } : s)))
+    }
+
+    // Menyalin link NFC = link dianggap dipakai, supaya tidak ditulis ke kartu lain.
+    const copyNfcUrl = async (serial: SerialWithProfile) => {
+        const used = 'Link ini sudah pernah dipakai atau disalin. Kalau ditulis ke kartu lain, link-nya jadi dobel. Tetap salin?'
+        const url = `${siteUrl}/tap/${serial.serial_uuid}`
+        if (serial.is_claimed || serial.nfc_written_at) {
+            if (window.confirm(used)) copyToClipboard(url, serial.id)
+            return
+        }
+        const result = await claimSerial(serial.id)
+        if (result.status === 'error') { alert('Link belum disalin karena gagal dikunci ke server. Coba lagi.'); return }
+        if (result.status === 'ok') setWritten([serial.id], result.writtenAt)
+        if (result.status === 'taken') {
+            setWritten([serial.id], new Date().toISOString())
+            if (!window.confirm(used)) return
+        }
+        copyToClipboard(url, serial.id)
+    }
+
+    const [exportingVendor, setExportingVendor] = useState(false)
+    // Daftar untuk ditulis ke chip: hanya link yang belum dipakai, dan langsung ditandai.
+    const exportVendorCSV = async () => {
+        const open = filteredAndSorted.filter(s => !s.is_claimed && !s.nfc_written_at)
+        if (!open.length) { alert('Tidak ada link yang belum dipakai di daftar ini.'); return }
+        if (!window.confirm(`Export ${open.length} link yang belum dipakai untuk vendor?\n\nLink ini langsung ditandai sudah dipakai dan tidak ikut di export vendor berikutnya.`)) return
+        setExportingVendor(true)
+        try {
+            const { ids, writtenAt } = await claimSerials(open.map(s => s.id))
+            const got = new Set(ids)
+            setWritten(open.map(s => s.id), writtenAt)
+            if (!ids.length) { alert('Semua link ini sudah dipakai di tempat lain.'); return }
+            const rows = open.filter(s => got.has(s.id)).map(s => [s.serial_uuid, `${siteUrl}/tap/${s.serial_uuid}`, s.product_name, s.company_name || '-', s.event_name || '-', s.bundle_id || '-'])
+            downloadCSV([['UUID', 'NFC URL', 'Device', 'Company', 'Event', 'Paket'], ...rows], `vendor-nfc-${writtenAt.slice(0, 19).replace(/:/g, '')}.csv`)
+            if (ids.length < open.length) alert(`${ids.length} link diexport. ${open.length - ids.length} link dilewati karena sudah dipakai di tempat lain.`)
+        } catch (e) {
+            alert('Export vendor gagal: ' + (e instanceof Error ? e.message : 'Unknown error'))
+        } finally {
+            setExportingVendor(false)
+        }
+    }
+
+    const downloadCSV = (rows: string[][], filename: string) => {
+        const csv = rows.map(r => r.map(c => `"${c.replaceAll('"', '""')}"`).join(',')).join('\n')
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = filename
+        a.click()
+        URL.revokeObjectURL(url)
+    }
+
+    // Laporan lengkap, termasuk link yang sudah dipakai. Bukan untuk vendor.
     const exportCSV = () => {
         // Ikut filter yang sedang aktif (mis. satu event + sudah diklaim).
-        const headers = ['UUID', 'NFC URL', 'Device', 'Company', 'Event', 'Status', 'Tanggal Aktivasi', 'Nama', 'Email', 'WhatsApp', 'Views', 'Clicks', 'Taps', 'Last Active', 'Created']
+        const headers = ['UUID', 'NFC URL', 'Device', 'Company', 'Event', 'Status', 'Status NFC', 'Tanggal Aktivasi', 'Nama', 'Email', 'WhatsApp', 'Views', 'Clicks', 'Taps', 'Last Active', 'Created']
         const rows = filteredAndSorted.map(s => [
             s.serial_uuid,
             `${siteUrl}/tap/${s.serial_uuid}`,
@@ -459,6 +518,7 @@ export default function AdminPage() {
             s.company_name || '-',
             s.event_name || '-',
             s.is_claimed ? 'Claimed' : 'Unclaimed',
+            s.is_claimed || s.nfc_written_at ? 'Sudah dipakai' : 'Belum dipakai',
             s.claimed_at ? new Date(s.claimed_at).toLocaleDateString('id-ID') : '-',
             s.display_name || '-',
             s.email || '-',
@@ -469,16 +529,9 @@ export default function AdminPage() {
             s.last_active ? new Date(s.last_active).toLocaleDateString('id-ID') : '-',
             new Date(s.created_at).toLocaleDateString('id-ID')
         ])
-        const csv = [headers, ...rows].map(r => r.map(c => `"${c.replaceAll('"', '""')}"`).join(',')).join('\n')
-        const blob = new Blob([csv], { type: 'text/csv' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
         const eventName = events.find(e => e.id === filterEventId)?.name
         const eventSlug = eventName ? `-${eventName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : ''
-        a.download = `serials${eventSlug}-${new Date().toISOString().split('T')[0]}.csv`
-        a.click()
-        URL.revokeObjectURL(url)
+        downloadCSV([headers, ...rows], `serials${eventSlug}-${new Date().toISOString().split('T')[0]}.csv`)
     }
 
     const downloadQR = (uuid: string, label?: string) => {
@@ -786,7 +839,7 @@ export default function AdminPage() {
                                             >
                                                 <Gift className="h-4 w-4" strokeWidth={1.8} />
                                             </button>
-                                            <button onClick={() => copyToClipboard(`${siteUrl}/tap/${serial.serial_uuid}`, serial.id)} className={ICON_BTN} title="Salin URL NFC">
+                                            <button onClick={() => void copyNfcUrl(serial)} className={ICON_BTN} title="Salin URL NFC">
                                                 {copiedId === serial.id ? <Check className="h-4 w-4 text-success-soft-ink" strokeWidth={1.8} /> : <Copy className="h-4 w-4" strokeWidth={1.8} />}
                                             </button>
                                             {adminRole === 'super_admin' && (
@@ -1287,9 +1340,10 @@ export default function AdminPage() {
                                         {events.map(e => <option key={e.id} value={e.id}>{e.name}{e.is_active ? '' : ' (nonaktif)'}</option>)}
                                     </select>
                                 )}
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                     <Link href="/admin/nfc" className={PILL} title="Tulis link serial ke tag NFC secara massal"><Smartphone className="h-4 w-4" strokeWidth={1.8} /> Tulis NFC</Link>
                                     <button onClick={exportCSV} className={PILL}><Download className="h-4 w-4" strokeWidth={1.8} /> Export CSV</button>
+                                    <button onClick={() => void exportVendorCSV()} disabled={exportingVendor} className={PILL} title="Hanya link yang belum dipakai, untuk ditulis ke chip"><Download className="h-4 w-4" strokeWidth={1.8} /> Export vendor</button>
                                     <button onClick={() => adminRole && loadAllData(adminRole, adminCompanyId)} className={PILL} aria-label="Muat ulang">
                                         <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.8} />
                                     </button>
@@ -1328,7 +1382,7 @@ export default function AdminPage() {
                             </div>
                             <ol className="mt-3 list-inside list-decimal space-y-1.5 text-[12.5px] leading-relaxed text-ink-2">
                                 <li>Buat serial baru lewat kartu <strong className="font-medium text-ink">Buat serial</strong>.</li>
-                                <li>Klik <strong className="font-medium text-ink">Export CSV</strong> untuk mengunduh daftar.</li>
+                                <li>Klik <strong className="font-medium text-ink">Export vendor</strong> untuk mengunduh link yang belum dipakai (Export CSV hanya untuk laporan).</li>
                                 <li>Kirim file CSV ke vendor NFC untuk diprogram ke chip.</li>
                                 <li>Vendor memprogram tiap chip dengan URL <code className="rounded bg-fill-subtle px-1.5 py-0.5 text-[11.5px] text-ink">{'domain'}/tap/[uuid]</code>.</li>
                                 <li>Saat pelanggan tap, mereka diarahkan ke halaman klaim.</li>

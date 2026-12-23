@@ -12,7 +12,8 @@ import {
     ArrowLeft, CheckCircle2, Circle, Loader2, Nfc, Pause, Play, RefreshCw,
     ScanLine, SkipForward, Smartphone, AlertTriangle, XCircle, RotateCcw, Copy, Check,
 } from 'lucide-react'
-import { tapUrl, serialFromUrl, groupBatches, recordsToStrings, decideTagAction, nextPending } from '@/lib/nfc-writer.mjs'
+import { tapUrl, serialFromUrl, groupBatches, recordsToStrings, decideTagAction, mayHaveWritten, nextPending } from '@/lib/nfc-writer.mjs'
+import { claimSerial, claimSerials, releaseSerial } from '@/lib/nfc-claim'
 
 // ─── Tipe Web NFC (belum ada di lib.dom TypeScript) ───
 type NdefRecordInit = { recordType: string; data?: string }
@@ -43,8 +44,9 @@ type Batch = {
     key: string; created_at: string; serials: Serial[]; total: number; written: number; device_type_ids: string[]
     packages: number; packageNo: Record<string, number>; unique: number
 }
-type ItemStatus = 'pending' | 'done' | 'error'
-type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string; label?: string }
+// held = tidak boleh ditulis: sudah dipakai di tempat lain, atau mungkin sudah masuk ke satu kartu.
+type ItemStatus = 'pending' | 'done' | 'error' | 'held'
+type QueueItem = { id: string; serial_uuid: string; url: string; status: ItemStatus; note?: string; label?: string; activated: boolean; rewrite: boolean }
 type Flash = { tone: 'ok' | 'warn' | 'err' | 'info'; text: string }
 type Mode = 'write' | 'copy' | 'read'
 
@@ -67,6 +69,16 @@ function beep(ok: boolean) {
     } catch {
         // tanpa suara pun tetap jalan
     }
+}
+// Salin teks yang baru didapat setelah link terkunci di server. Safari hanya
+// mengizinkannya kalau clipboard.write dipanggil langsung dari tap dengan Promise.
+async function copyDeferred(text: Promise<string>): Promise<void> {
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blob = text.then(t => new Blob([t], { type: 'text/plain' }))
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+        return
+    }
+    await copyText(await text)
 }
 // Salin teks; cadangan execCommand untuk browser lama / tanpa izin clipboard.
 function copyText(text: string): Promise<void> {
@@ -135,6 +147,13 @@ export default function NfcWriterPage() {
     const wakeRef = useRef<{ release: () => Promise<void> } | null>(null)
     const modeRef = useRef<Mode>('write')
     const knownRef = useRef<Set<string>>(new Set())
+    // Link yang dikunci sesi ini: id serial -> cap waktu kuncinya.
+    const lockRef = useRef<Map<string, string>>(new Map())
+    const lockingRef = useRef<string | null>(null)
+    const copyingRef = useRef(false)
+    // Link yang gagal ditulis di tengah jalan, beserta UID kartunya.
+    const suspectRef = useRef<{ id: string; uid: string | null } | null>(null)
+    const [askSameCard, setAskSameCard] = useState(false)
     const currentItemRef = useRef<HTMLLIElement | null>(null)
 
     useEffect(() => { overwriteRef.current = overwriteForeign }, [overwriteForeign])
@@ -197,7 +216,9 @@ export default function NfcWriterPage() {
         const list = (batch?.serials || [])
             .filter(s => !deviceFilter || (s.device_type_id || '') === deviceFilter)
             .filter(s => !skipWritten || !s.nfc_written_at)
-        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending', label: packageLabel(s) }))
+        const q: QueueItem[] = list.map(s => ({ id: s.id, serial_uuid: s.serial_uuid, url: tapUrl(origin, s.serial_uuid), status: 'pending', label: packageLabel(s), activated: s.is_claimed, rewrite: Boolean(s.nfc_written_at) }))
+        suspectRef.current = null
+        setAskSameCard(false)
         setQueueBoth(q)
         setCurrentBoth(q.length ? 0 : -1)
         setFlash(null)
@@ -213,6 +234,7 @@ export default function NfcWriterPage() {
 
     // ─── Simpan status ke server ───
     const markWritten = async (item: QueueItem, uid: string | null) => {
+        const warn = () => setFlash({ tone: 'warn', text: `Status link ${shortId(item.serial_uuid)}… gagal disimpan ke server. Cek koneksi.` })
         try {
             const res = await fetch('/api/admin/serials/nfc', {
                 method: 'POST',
@@ -222,9 +244,10 @@ export default function NfcWriterPage() {
             const data = await res.json()
             if (res.ok && data.persisted) {
                 setSerials(prev => prev.map(s => (s.id === item.id ? { ...s, nfc_written_at: data.nfc_written_at } : s)))
-            }
+            } else if (!res.ok) warn()
         } catch {
-            // Tag sudah tertulis; kegagalan simpan hanya membuat progres tidak tercatat.
+            // Link tetap terkunci dari sebelum ditulis, jadi tidak akan dipakai ulang.
+            warn()
         }
     }
 
@@ -242,6 +265,76 @@ export default function NfcWriterPage() {
             buzz([80, 60, 80, 60, 200])
             void stop(false)
         }
+    }
+
+    // ─── Kunci link sebelum ditulis ───
+    // Dikunci saat link jadi giliran berikutnya, bukan saat kartu ditempel:
+    // menunggu server di tengah tempel bisa membuat link masuk ke kartu yang salah.
+    const isLocked = (item: QueueItem) => !tracking || item.rewrite || lockRef.current.has(item.id)
+
+    const lockCurrent = async () => {
+        const index = currentRef.current
+        const item = queueRef.current[index]
+        if (!item || isLocked(item) || lockingRef.current === item.id) return
+        lockingRef.current = item.id
+        const result = await claimSerial(item.id, item.activated)
+        if (lockingRef.current === item.id) lockingRef.current = null
+        if (result.status === 'ok') {
+            // Sesi dijeda atau pindah link selagi menunggu: kembalikan kuncinya.
+            if (!readerRef.current || queueRef.current[currentRef.current]?.id !== item.id) {
+                void releaseSerial(item.id, result.writtenAt)
+                return
+            }
+            lockRef.current.set(item.id, result.writtenAt)
+        } else if (result.status === 'taken') {
+            const i = queueRef.current.findIndex(q => q.id === item.id)
+            if (i < 0) return
+            updateItem(i, { status: 'held', note: 'sudah dipakai di perangkat lain' })
+            if (i === currentRef.current) advance(i + 1)
+        } else if (result.status === 'untracked') {
+            setTracking(false)
+        } else {
+            setFlash({ tone: 'err', text: 'Link belum bisa dikunci ke server. Cek koneksi, lalu tempel lagi.' })
+        }
+    }
+
+    // Kembalikan link yang terkunci tapi belum pernah dicoba ditulis.
+    const unlock = (item: QueueItem | undefined) => {
+        const writtenAt = item && lockRef.current.get(item.id)
+        if (!item || !writtenAt || item.status === 'done' || item.status === 'held' || suspectRef.current?.id === item.id) return
+        lockRef.current.delete(item.id)
+        void releaseSerial(item.id, writtenAt)
+    }
+    const unlockRef = useRef(unlock)
+    unlockRef.current = unlock
+
+    useEffect(() => {
+        if (running && mode === 'write') void lockCurrent()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [running, mode, current])
+
+    useEffect(() => {
+        const release = () => { if (!busyRef.current) unlockRef.current(queueRef.current[currentRef.current]) }
+        window.addEventListener('pagehide', release)
+        return () => { window.removeEventListener('pagehide', release); release() }
+    }, [])
+
+    // Jawaban untuk "ini kartu yang tadi gagal, atau kartu lain?"
+    const answerSameCard = (same: boolean) => {
+        const suspect = suspectRef.current
+        suspectRef.current = null
+        setAskSameCard(false)
+        lastUidRef.current = null
+        lastAtRef.current = 0
+        if (same || !suspect) {
+            setFlash({ tone: 'info', text: 'Tempel lagi kartu yang tadi gagal.' })
+            return
+        }
+        const i = queueRef.current.findIndex(q => q.id === suspect.id)
+        if (i < 0) return
+        updateItem(i, { status: 'held', note: 'mungkin sudah masuk ke kartu yang gagal, tidak dipakai lagi' })
+        setFlash({ tone: 'info', text: 'Link tadi ditahan. Tempel kartu untuk link berikutnya.' })
+        advance(i + 1)
     }
 
     // ─── Inti: tag ditempel ───
@@ -262,6 +355,7 @@ export default function NfcWriterPage() {
             now: Date.now(),
             knownSerials: knownRef.current,
             overwriteForeign: overwriteRef.current,
+            suspect: suspectRef.current?.id === item.id ? suspectRef.current : null,
         })
 
         if (decision.action === 'ignore') return
@@ -272,6 +366,7 @@ export default function NfcWriterPage() {
             // Tag sudah berisi serial dari antrean ini (mis. sesi sebelumnya): anggap selesai.
             const qi = queueRef.current.findIndex(q => q.serial_uuid.toLowerCase() === decision.serial)
             if (qi >= 0 && queueRef.current[qi].status !== 'done') {
+                if (suspectRef.current?.id === queueRef.current[qi].id) { suspectRef.current = null; setAskSameCard(false) }
                 updateItem(qi, { status: 'done', note: 'sudah tertulis sebelumnya' })
                 void markWritten(queueRef.current[qi], uid)
                 if (qi === index) advance(index + 1)
@@ -291,9 +386,23 @@ export default function NfcWriterPage() {
             return
         }
 
+        if (decision.action === 'verify') {
+            setAskSameCard(true)
+            setFlash({ tone: 'warn', text: 'Penulisan sebelumnya gagal, tapi link-nya mungkin sudah masuk ke kartu itu. Ini kartu yang sama atau kartu lain?' })
+            buzz([40, 40, 40])
+            beep(false)
+            return
+        }
+
         // decision.action === 'write'
         const reader = readerRef.current
         if (!reader) return
+        if (!isLocked(item)) {
+            setFlash({ tone: 'warn', text: 'Link masih disiapkan. Angkat kartu, lalu tempel lagi.' })
+            void lockCurrent()
+            return
+        }
+        setAskSameCard(false)
         busyRef.current = true
         setBusy(true)
         const writeAbort = new AbortController()
@@ -302,6 +411,7 @@ export default function NfcWriterPage() {
             await reader.write({ records: [{ recordType: 'url', data: item.url }] }, { overwrite: true, signal: writeAbort.signal })
             lastUidRef.current = uid
             lastAtRef.current = Date.now()
+            suspectRef.current = null
             updateItem(index, { status: 'done', note: undefined })
             knownRef.current.add(item.serial_uuid.toLowerCase())
             setFlash({ tone: 'ok', text: `✓ #${index + 1} tertulis (${shortId(item.serial_uuid)}…). Angkat, lalu tempel kartu berikutnya.` })
@@ -311,6 +421,8 @@ export default function NfcWriterPage() {
             advance(index + 1)
         } catch (err) {
             // Jangan set lastUid: tag yang sama boleh langsung dicoba lagi.
+            // Kegagalan di tengah jalan bisa saja sudah menulis link-nya.
+            if (mayHaveWritten(err instanceof DOMException ? err.name : '')) suspectRef.current = { id: item.id, uid }
             updateItem(index, { status: 'error', note: describeError(err) })
             setFlash({ tone: 'err', text: describeError(err) })
             buzz([60, 60, 60])
@@ -348,22 +460,45 @@ export default function NfcWriterPage() {
             setCopyFlash({ tone: 'warn', text: `Link #${n} sudah disalin sebelumnya. Pakai "Salin lagi" kalau memang perlu.` })
             return
         }
+        if (again || !tracking) {
+            try {
+                // Harus dipanggil langsung dari tap (aturan clipboard Safari).
+                await copyText(tapUrl(origin, s.serial_uuid))
+            } catch {
+                setCopyFlash({ tone: 'err', text: 'Gagal menyalin ke clipboard. Coba tap lagi.' })
+                return
+            }
+            buzz(40)
+            if (!again) setWrittenLocal(s.id, new Date().toISOString())
+            setCopyFlash({ tone: 'ok', text: again ? `Link #${n} disalin lagi.` : `✓ Link #${n} tersalin. Tempel di app NFC, lalu kembali dan tap link berikutnya.` })
+            return
+        }
+
+        // Kunci dulu, baru salin: kalau sudah diambil orang lain, clipboard tidak berubah.
+        if (copyingRef.current) return
+        copyingRef.current = true
+        const claim = claimSerial(s.id, s.is_claimed)
         try {
-            // Harus dipanggil langsung dari tap (aturan clipboard Safari).
-            await copyText(tapUrl(origin, s.serial_uuid))
+            await copyDeferred(claim.then(r => {
+                if (r.status === 'ok' || r.status === 'untracked') return tapUrl(origin, s.serial_uuid)
+                throw new Error(r.status)
+            }))
+            const result = await claim
+            if (result.status === 'untracked') setTracking(false)
+            setWrittenLocal(s.id, result.status === 'ok' ? result.writtenAt : new Date().toISOString())
+            buzz(40)
+            setCopyFlash({ tone: 'ok', text: `✓ Link #${n} tersalin. Tempel di app NFC, lalu kembali dan tap link berikutnya.` })
         } catch {
-            setCopyFlash({ tone: 'err', text: 'Gagal menyalin ke clipboard. Coba tap lagi.' })
-            return
-        }
-        buzz(40)
-        if (again) {
-            setCopyFlash({ tone: 'ok', text: `Link #${n} disalin lagi.` })
-            return
-        }
-        setWrittenLocal(s.id, new Date().toISOString())
-        setCopyFlash({ tone: 'ok', text: `✓ Link #${n} tersalin. Tempel di app NFC, lalu kembali dan tap link berikutnya.` })
-        if (!(await saveCopied(s, false)) && tracking) {
-            setCopyFlash({ tone: 'warn', text: `Link #${n} tersalin, tapi tanda coret gagal disimpan ke server (cek koneksi).` })
+            const result = await claim
+            if (result.status === 'taken') {
+                setWrittenLocal(s.id, new Date().toISOString())
+                setCopyFlash({ tone: 'warn', text: `Link #${n} sudah dipakai di perangkat lain, jadi tidak disalin. Pakai link berikutnya.` })
+            } else {
+                if (result.status === 'ok' && !(await releaseSerial(s.id, result.writtenAt))) setWrittenLocal(s.id, result.writtenAt)
+                setCopyFlash({ tone: 'err', text: result.status === 'error' ? `Link #${n} belum disalin karena gagal dikunci ke server. Cek koneksi, lalu tap lagi.` : 'Gagal menyalin ke clipboard. Coba tap lagi.' })
+            }
+        } finally {
+            copyingRef.current = false
         }
     }
 
@@ -407,6 +542,7 @@ export default function NfcWriterPage() {
         abortRef.current?.abort()
         abortRef.current = null
         readerRef.current = null
+        if (!busyRef.current) unlock(queueRef.current[currentRef.current])
         setRunning(false)
         try { await wakeRef.current?.release() } catch { /* abaikan */ }
         wakeRef.current = null
@@ -424,6 +560,11 @@ export default function NfcWriterPage() {
     const skipCurrent = () => {
         const i = currentRef.current
         if (i < 0) return
+        if (suspectRef.current?.id === queueRef.current[i].id) {
+            answerSameCard(false)
+            return
+        }
+        unlock(queueRef.current[i])
         updateItem(i, { status: 'error', note: 'dilewati' })
         const next = nextPending(queueRef.current, i + 1)
         setCurrentBoth(next === i ? -1 : next)
@@ -438,9 +579,45 @@ export default function NfcWriterPage() {
     }
 
     const copyAll = async () => {
-        await navigator.clipboard.writeText(queue.map(q => q.url).join('\n'))
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1800)
+        if (copyingRef.current) return
+        copyingRef.current = true
+        const open = queue.filter(q => (q.status === 'pending' || q.status === 'error') && !q.rewrite && !q.activated && suspectRef.current?.id !== q.id)
+        const claim = open.length ? claimSerials(open.map(q => q.id)) : Promise.reject(new Error('Tidak ada link yang belum dipakai.'))
+        const text = claim.then(r => {
+            if (!r.ids.length) throw new Error('Semua link ini sudah dipakai di tempat lain.')
+            const got = new Set(r.ids)
+            return open.filter(q => got.has(q.id)).map(q => q.url).join('\n')
+        })
+        let failure = ''
+        try {
+            await copyDeferred(text)
+        } catch (e) {
+            failure = e instanceof Error ? e.message : 'Gagal menyalin'
+        }
+        try {
+            const { ids, writtenAt } = await claim
+            if (failure && ids.length) {
+                // Terkunci tapi tidak tersalin: kembalikan.
+                await Promise.all(ids.map(id => releaseSerial(id, writtenAt)))
+                throw new Error('Gagal menyalin ke clipboard. Coba lagi.')
+            }
+            const got = new Set(ids)
+            const asked = new Set(open.map(q => q.id))
+            const q = queueRef.current.map(it => asked.has(it.id)
+                ? { ...it, status: 'held' as const, note: got.has(it.id) ? 'link sudah disalin' : 'sudah dipakai di tempat lain' }
+                : it)
+            setQueueBoth(q)
+            setCurrentBoth(nextPending(q, 0))
+            setSerials(prev => prev.map(s => (got.has(s.id) ? { ...s, nfc_written_at: writtenAt } : s)))
+            if (!ids.length) throw new Error('Semua link ini sudah dipakai di tempat lain.')
+            setFlash({ tone: 'ok', text: `${ids.length} link disalin dan ditandai sudah dipakai.` })
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1800)
+        } catch (e) {
+            setFlash({ tone: 'err', text: e instanceof Error ? e.message : 'Gagal menyalin' })
+        } finally {
+            copyingRef.current = false
+        }
     }
 
     const isRiskyOrigin = /localhost|127\.0\.0\.1|vercel\.app/.test(origin)
@@ -579,7 +756,7 @@ export default function NfcWriterPage() {
                                         )}
                                     </>
                                 ) : (
-                                    <p className="py-4 text-[13px] opacity-70">{queue.length ? 'Semua tag di antrean sudah ditulis.' : 'Tidak ada serial di antrean.'}</p>
+                                    <p className="py-4 text-[13px] opacity-70">{queue.length ? 'Tidak ada lagi link yang bisa ditulis di antrean ini.' : 'Tidak ada serial di antrean.'}</p>
                                 )}
                             </div>
 
@@ -590,6 +767,13 @@ export default function NfcWriterPage() {
                                     err: 'bg-coral-soft text-coral-soft-ink',
                                     info: running ? 'bg-white/10 text-white' : 'bg-fill-subtle text-ink-2',
                                 }[flash.tone]}`}>{flash.text}</p>
+                            )}
+
+                            {askSameCard && (
+                                <div className="mt-3 flex flex-wrap justify-center gap-2">
+                                    <button onClick={() => answerSameCard(true)} className={PILL}>Kartu yang sama</button>
+                                    <button onClick={() => answerSameCard(false)} className={PILL}>Kartu lain, pakai link berikutnya</button>
+                                </div>
                             )}
 
                             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -622,6 +806,8 @@ export default function NfcWriterPage() {
                                         <span className="w-8 shrink-0 text-right text-[11.5px] text-ink-3">#{i + 1}</span>
                                         {it.status === 'done'
                                             ? <CheckCircle2 className="h-4 w-4 shrink-0 text-success-soft-ink" strokeWidth={2} />
+                                            : it.status === 'held'
+                                                ? <AlertTriangle className="h-4 w-4 shrink-0 text-ink-2" strokeWidth={2} />
                                             : it.status === 'error'
                                                 ? <XCircle className="h-4 w-4 shrink-0 text-coral" strokeWidth={2} />
                                                 : <Circle className="h-4 w-4 shrink-0 text-ink-3" strokeWidth={1.8} />}
@@ -641,7 +827,7 @@ export default function NfcWriterPage() {
                                 <li>Pakai Chrome di HP Android, NFC aktif, layar tetap menyala (halaman ini mencoba menahan layar tetap hidup).</li>
                                 <li>Tempel tag ke area NFC (biasanya tengah/atas punggung HP), tahan ±1 detik sampai bergetar, lalu angkat.</li>
                                 <li>Tag yang sama tidak akan ditulis dua kali: tag yang sudah berisi link serial akan dilewati otomatis.</li>
-                                <li>Kalau gagal, tempel ulang tag yang sama — antrean tidak maju sampai berhasil.</li>
+                                <li>Kalau gagal, tempel ulang tag yang <b>sama</b>. Kalau kartunya diganti, halaman ini akan bertanya dulu supaya link tidak dobel.</li>
                             </ul>
                         </details>
                         </>)}
