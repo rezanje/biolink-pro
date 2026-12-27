@@ -56,7 +56,8 @@ import { EventActivationSummary } from '@/components/admin/EventActivationSummar
 import { EventSettings, type EventItem } from '@/components/admin/EventSettings'
 import { PROMO_TEMPLATES } from '@/lib/promo-packages.mjs'
 import { CARD_TEMPLATES } from '@/lib/card-design.mjs'
-import { claimSerial, claimSerials } from '@/lib/nfc-claim'
+import { claimSerial, claimSerials, releaseSerial } from '@/lib/nfc-claim'
+import { copyDeferred } from '@/lib/clipboard'
 
 interface SerialWithProfile {
     id: string
@@ -69,7 +70,7 @@ interface SerialWithProfile {
     claimed_at: string | null
     owner_id: string | null
     nfc_tap_count: number
-    nfc_written_at: string | null
+    nfc_written_at: string | null | undefined // undefined = migrasi 030 belum dijalankan
     created_at: string
     // Profile data (joined)
     display_name: string | null
@@ -285,7 +286,7 @@ export default function AdminPage() {
                 claimed_at: s.claimed_at,
                 owner_id: s.owner_id || null,
                 nfc_tap_count: s.nfc_tap_count || 0,
-                nfc_written_at: s.nfc_written_at || null,
+                nfc_written_at: s.nfc_written_at,
                 created_at: s.created_at,
                 display_name: profile?.display_name || null,
                 email: profile?.email || null,
@@ -465,14 +466,32 @@ export default function AdminPage() {
             if (window.confirm(used)) copyToClipboard(url, serial.id)
             return
         }
-        const result = await claimSerial(serial.id)
+        const claim = claimSerial(serial.id)
+        let copied = true
+        try {
+            await copyDeferred(claim.then(r => {
+                if (r.status === 'ok' || r.status === 'untracked') return url
+                throw new Error(r.status)
+            }))
+        } catch {
+            copied = false
+        }
+        const result = await claim
         if (result.status === 'error') { alert('Link belum disalin karena gagal dikunci ke server. Coba lagi.'); return }
-        if (result.status === 'ok') setWritten([serial.id], result.writtenAt)
         if (result.status === 'taken') {
             setWritten([serial.id], new Date().toISOString())
-            if (!window.confirm(used)) return
+            if (window.confirm(used)) copyToClipboard(url, serial.id)
+            return
         }
-        copyToClipboard(url, serial.id)
+        if (!copied) {
+            // Terkunci tapi tidak tersalin: kembalikan.
+            if (result.status === 'ok' && !(await releaseSerial(serial.id, result.writtenAt))) setWritten([serial.id], result.writtenAt)
+            alert('Gagal menyalin ke clipboard. Coba lagi.')
+            return
+        }
+        if (result.status === 'ok') setWritten([serial.id], result.writtenAt)
+        setCopiedId(serial.id)
+        setTimeout(() => setCopiedId(null), 2000)
     }
 
     const [exportingVendor, setExportingVendor] = useState(false)
@@ -518,7 +537,7 @@ export default function AdminPage() {
             s.company_name || '-',
             s.event_name || '-',
             s.is_claimed ? 'Claimed' : 'Unclaimed',
-            s.is_claimed || s.nfc_written_at ? 'Sudah dipakai' : 'Belum dipakai',
+            s.is_claimed || s.nfc_written_at ? 'Sudah dipakai' : s.nfc_written_at === undefined ? 'Tidak diketahui' : 'Belum dipakai',
             s.claimed_at ? new Date(s.claimed_at).toLocaleDateString('id-ID') : '-',
             s.display_name || '-',
             s.email || '-',

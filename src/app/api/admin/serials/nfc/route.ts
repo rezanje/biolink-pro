@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import { adminSession } from '@/lib/admin-session'
+import { isMissingColumn } from '@/lib/nfc-tracking'
 
 // Daftar serial untuk penulisan NFC massal (/admin/nfc) + penanda "sudah ditulis".
 // Lewat service role karena serial yang belum diklaim tidak terlihat oleh RLS admin perusahaan.
 
 const BASE_COLUMNS = 'id, serial_uuid, created_at, device_type_id, event_id, company_id, bundle_id, is_claimed'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const MISSING_COLUMN = '42703'
 const MAX_BULK = 5000
 const CHUNK = 100
 
@@ -36,7 +36,7 @@ export async function GET() {
 
         let tracking = true
         let result = await query(`${BASE_COLUMNS}, nfc_written_at`)
-        if (result.error?.code === MISSING_COLUMN) {
+        if (isMissingColumn(result.error)) {
             // Migrasi 030 belum dijalankan: tetap bisa menulis, hanya progres tidak tersimpan.
             tracking = false
             result = await query(BASE_COLUMNS)
@@ -68,9 +68,21 @@ export async function POST(req: Request) {
         // dan belum diaktifkan yang ikut. Syaratnya ada di UPDATE, jadi dua
         // permintaan bersamaan tidak bisa mendapat link yang sama.
         if (Array.isArray(serial_ids)) {
-            if (claim !== true || !serial_ids.length || serial_ids.length > MAX_BULK
+            const releasing = reset === true && typeof if_written_at === 'string'
+            if ((claim !== true && !releasing) || !serial_ids.length || serial_ids.length > MAX_BULK
                 || !serial_ids.every(id => typeof id === 'string' && UUID_RE.test(id))) {
                 return NextResponse.json({ error: 'Invalid serial_ids' }, { status: 400 })
+            }
+            // Lepas kunci massal yang tidak jadi dipakai (mis. gagal menyalin).
+            if (releasing) {
+                for (let i = 0; i < serial_ids.length; i += CHUNK) {
+                    let q = admin.from('serial_numbers').update({ nfc_written_at: null, nfc_tag_uid: null })
+                        .in('id', serial_ids.slice(i, i + CHUNK)).eq('nfc_written_at', if_written_at)
+                    if (actor.role === 'company_admin') q = q.eq('company_id', actor.companyId)
+                    const { error: releaseError } = await q
+                    if (releaseError) return NextResponse.json({ error: 'Gagal melepas link' }, { status: 500 })
+                }
+                return NextResponse.json({ ok: true })
             }
             const writtenAt = new Date().toISOString()
             const claimed: string[] = []
@@ -85,7 +97,7 @@ export async function POST(req: Request) {
                         await admin.from('serial_numbers').update({ nfc_written_at: null })
                             .in('id', claimed.slice(j, j + CHUNK)).eq('nfc_written_at', writtenAt)
                     }
-                    return bulkError.code === MISSING_COLUMN
+                    return isMissingColumn(bulkError)
                         ? NextResponse.json({ error: 'Migrasi 030_nfc_written_at.sql belum dijalankan, link belum bisa dikunci' }, { status: 503 })
                         : NextResponse.json({ error: 'Gagal mengunci link' }, { status: 500 })
                 }
@@ -115,7 +127,7 @@ export async function POST(req: Request) {
         if (reset && typeof if_written_at === 'string') q = q.eq('nfc_written_at', if_written_at)
         const { data, error: updateError } = await q.select('id, nfc_written_at').maybeSingle()
 
-        if (updateError?.code === MISSING_COLUMN) return NextResponse.json({ ok: true, persisted: false })
+        if (isMissingColumn(updateError)) return NextResponse.json({ ok: true, persisted: false })
         if (updateError) return NextResponse.json({ error: 'Gagal menyimpan status' }, { status: 500 })
         if (!data && claim === true) return NextResponse.json({ error: 'Link sudah dipakai' }, { status: 409 })
         if (!data) return NextResponse.json({ error: 'Serial tidak ditemukan' }, { status: 404 })

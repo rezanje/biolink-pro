@@ -43,3 +43,12 @@ export async function claimSerials(ids: string[]): Promise<{ ids: string[]; writ
     if (!res.ok) throw new Error(data.error || 'Gagal mengunci link')
     return { ids: data.claimed_ids, writtenAt: data.nfc_written_at }
 }
+
+/** Lepas banyak kunci sekaligus (hasil claimSerials yang tidak jadi dipakai). */
+export async function releaseSerials(ids: string[], writtenAt: string): Promise<boolean> {
+    try {
+        return (await post({ serial_ids: ids, reset: true, if_written_at: writtenAt })).ok
+    } catch {
+        return false
+    }
+}

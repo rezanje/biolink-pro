@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { adminSession } from '@/lib/admin-session'
+import { markUsedBeforeDetach } from '@/lib/nfc-tracking'
 import { canManageTarget } from '@/lib/admin-authority.mjs'
 
 export async function POST(req: Request) {
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
         if (profileError) throw profileError
 
         // 2. Detach Serial Number
+        await markUsedBeforeDetach(supabaseAdmin, 'owner_id', userId)
         const { error: serialError } = await supabaseAdmin
             .from('serial_numbers')
             .update({
