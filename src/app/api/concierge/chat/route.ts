@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { isSameOriginRequest } from '@/lib/request-origin.mjs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,12 +11,6 @@ const clean = (value: unknown, max: number) => typeof value === 'string' ? value
 const safeUrl = (value: unknown) => {
     const url = clean(value, 500)
     return /^https:\/\//i.test(url) ? url : ''
-}
-
-function allowed(req: Request) {
-    const origin = req.headers.get('origin')
-    if (!origin) return true
-    try { return new URL(origin).host === new URL(req.url).host } catch { return false }
 }
 
 function withinLimit(key: string) {
@@ -29,7 +24,7 @@ function withinLimit(key: string) {
 }
 
 export async function POST(req: Request) {
-    if (!allowed(req)) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
+    if (!isSameOriginRequest(req)) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
     try {
         const body = await req.json()
         const slug = clean(body.slug, 80).toLowerCase()

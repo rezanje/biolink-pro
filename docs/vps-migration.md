@@ -31,6 +31,10 @@ User ──► my.gentanala.com (A record → IP VPS)
    label container dan mengarahkan domain di label router ke port 3000, sama
    seperti `gentanala-erp`.
 
+**Penting:** selama project Vercel masih terhubung ke repo, satu merge ke `main`
+men-deploy ke dua tempat sekaligus: Vercel production (`my.gentanala.com`) dan
+VPS (kalau secret `HOSTINGER_API_TOKEN` ada).
+
 Total dari push sampai live sekitar 5 menit. Hanya `main` yang membuat
 `:latest`; branch lain tidak pernah live. Deploy manual tetap bisa: tombol
 Deploy di hPanel, atau Actions → Deploy ke VPS → Run workflow (di `main`).
@@ -78,6 +82,10 @@ API key) hanya di sana, tidak di GitHub dan tidak di repo.
 
 ## Catatan
 
+- Di container, `request.url` berisi `0.0.0.0:3000`, bukan domain publik. Untuk
+  redirect absolut atau cek origin, pakai `src/lib/request-origin.mjs`.
+- Selama uji di `new.gentanala.com`, kontak yang disimpan dari sana memuat link
+  `new.gentanala.com`. Jangan bagikan domain uji ke pelanggan.
 - `APP_ENV=production` diset di environment project. Kode memakai `APP_ENV`, lalu
   `VERCEL_ENV`; kalau dua-duanya kosong, build produksi tetap dianggap
   production, jadi `/api/ar/status` tidak pernah terbuka tanpa sengaja.
