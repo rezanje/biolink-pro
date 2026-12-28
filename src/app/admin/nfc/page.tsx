@@ -357,11 +357,11 @@ export default function NfcWriterPage() {
         }
         buzz(40)
         if (again) {
-            setCopyFlash({ tone: 'ok', text: `Link #${n} disalin lagi.` })
+            setCopyFlash({ tone: 'warn', text: `Link #${n} disalin lagi. Tulis hanya ke kartu yang tadi gagal, jangan ke kartu baru.` })
             return
         }
         setWrittenLocal(s.id, new Date().toISOString())
-        setCopyFlash({ tone: 'ok', text: `✓ Link #${n} tersalin. Tempel di app NFC, lalu kembali dan tap link berikutnya.` })
+        setCopyFlash({ tone: 'ok', text: `✓ Link #${n} tersalin. Tulis ke SATU kartu saja di app NFC, lalu kembali dan tap link berikutnya.` })
         if (!(await saveCopied(s, false)) && tracking) {
             setCopyFlash({ tone: 'warn', text: `Link #${n} tersalin, tapi tanda coret gagal disimpan ke server (cek koneksi).` })
         }
@@ -527,6 +527,12 @@ export default function NfcWriterPage() {
                                     {batch.packages > 0 && (
                                         <p className="text-ink-2">
                                             Batch ini dibuat sebagai <b className="text-ink">{batch.packages} paket</b>, jadi jumlah linknya {batch.total}: tiap paket berisi {Math.round(batch.total / batch.packages)} link berbeda ({batch.device_type_ids.map(id => deviceLabel(id || null)).join(' + ')}) untuk pelanggan yang sama. Link satu paket ditaruh berurutan, tulis keduanya ke barang dalam satu paket.
+                                        </p>
+                                    )}
+                                    {batch.packages > 0 && (
+                                        <p className="flex items-start gap-2 font-medium text-coral-soft-ink">
+                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                                            <span>Jangan dipisah: 2 link satu paket harus masuk ke barang untuk pembeli yang sama. Kalau salah satu diaktifkan, pasangannya ikut aktif atas nama orang itu.</span>
                                         </p>
                                     )}
                                 </div>
@@ -723,6 +729,10 @@ function CopyList({ serials, origin, flash, onCopy, onUncopy, labelFor }: {
                 <div className="mt-2 h-2 overflow-hidden rounded-full bg-fill-subtle">
                     <div className="h-full rounded-full bg-success-soft-ink transition-all" style={{ width: `${(done / serials.length) * 100}%` }} />
                 </div>
+                <p className="mt-3 flex items-start gap-2 rounded-xl bg-butter/60 px-3.5 py-2.5 text-[12.5px] leading-snug text-ink">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+                    <span><b>1 link = 1 kartu.</b> App NFC menulis isi clipboard yang sama ke setiap kartu yang ditempel, jadi salin link berikutnya dulu sebelum menulis kartu baru.</span>
+                </p>
                 {flash && (
                     <p role="status" className={`mt-3 rounded-xl px-3.5 py-2.5 text-[13px] ${{
                         ok: 'bg-success-soft text-success-soft-ink',
