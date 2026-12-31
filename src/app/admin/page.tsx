@@ -343,7 +343,13 @@ export default function AdminPage() {
         const what = bundleName
             ? `${generateCount} paket (${deviceTypes.find(d => d.id === generateDeviceId)?.name} + ${bundleName}, total ${generateCount * 2} serial)`
             : `${generateCount} serial ${deviceTypes.find(d => d.id === generateDeviceId)?.name}`
-        if (!window.confirm(`Buat ${what} untuk ${destination}?`)) return
+        // Paket = 2 link untuk SATU pembeli: aktivasi salah satunya ikut mengaktifkan
+        // pasangannya. Kalau dijual ke pembeli berbeda, pembeli kedua dapat barang
+        // yang sudah aktif atas nama orang lain.
+        const bundleWarning = bundleName
+            ? `\n\nPERHATIAN: 1 paket = 2 link untuk SATU pembeli. Kalau salah satu diaktifkan, pasangannya ikut aktif atas nama orang yang sama. Jangan dijual atau dikirim ke pembeli yang berbeda. Pilih "Tidak (satuan)" kalau barangnya dijual terpisah.`
+            : ''
+        if (!window.confirm(`Buat ${what} untuk ${destination}?${bundleWarning}`)) return
         setGenerating(true)
 
         try {
@@ -1307,6 +1313,11 @@ export default function AdminPage() {
                                                 <option value="">Tidak (satuan)</option>
                                                 {deviceTypes.filter(d => d.is_active).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                                             </select>
+                                            {generateBundleDeviceId && (
+                                                <span role="note" className="mt-1.5 block text-[11px] font-medium normal-case leading-snug tracking-normal text-coral-soft-ink">
+                                                    1 paket untuk 1 pembeli. Aktivasi salah satu ikut mengaktifkan pasangannya, jadi jangan dijual terpisah.
+                                                </span>
+                                            )}
                                         </label>
                                         <label className="text-[11px] font-medium uppercase tracking-wider text-ink-2">Promo
                                             <select aria-label="Paket promo" value={generatePromoId} onChange={e => setGeneratePromoId(e.target.value)} className={`${FIELD} mt-1.5 normal-case tracking-normal`}>
