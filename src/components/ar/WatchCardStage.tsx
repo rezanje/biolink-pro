@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
-import { AstaWaves, GentanalaWordmark } from '@/components/special/AstaAnimation'
+import { AstaTimeStrip, AstaWaves, GentanalaWordmark } from '@/components/special/AstaAnimation'
 import { useUiLanguage } from '@/components/UiLanguageProvider'
 import { TOUCH_AFTER, WatchScene, type SceneInfo, type SceneStatus } from '@/lib/ar/watch-scene'
 import type { WatchCardAction, WatchCardStageProps } from './WatchCardButton'
@@ -28,7 +28,7 @@ function Action({ action, className }: { action: WatchCardAction; className: str
         : <button type="button" className={className} onClick={action.onClick} aria-label={label} title={label}>{content}</button>
 }
 
-/** Layar kamera: jam dicari, 12 lubangnya menyala, lalu kartu keluar dan menempel di atasnya. */
+/** Layar kamera: jam dicari, 12 lubangnya menyala, lalu kartu lengkapnya diproyeksikan sebagai hologram di atasnya. */
 export default function WatchCardStage({ card, primary, actions, stream, debug, onClose }: WatchCardStageProps) {
     const { t } = useUiLanguage()
     const root = useRef<HTMLDivElement>(null)
@@ -81,6 +81,8 @@ export default function WatchCardStage({ card, primary, actions, stream, debug, 
     const out = status.phase === 'card'
     const hint = hintFor(status, touched)
     const place = [card.role, card.company].filter(Boolean)
+    // Di kartu hanya ditampilkan; yang disentuh tetap tombol di bawah layar.
+    const shown = actions.length > 6 ? actions.slice(0, 5) : actions
 
     return createPortal(
         <div ref={root} className={styles.stage} role="dialog" aria-modal="true" aria-label={t("{name}'s card from the watch", { name: card.name })} tabIndex={-1} data-phase={status.phase} data-attached={status.attached}>
@@ -98,18 +100,29 @@ export default function WatchCardStage({ card, primary, actions, stream, debug, 
             />
 
             <div ref={cardBox} className={styles.card} aria-hidden={!out}>
-                <AstaWaves className={styles.waves} />
-                <div className={styles.photo}>
-                    {card.photo
-                        // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={card.photo} alt="" />
-                        : <span>{card.name.trim()[0]?.toUpperCase() || 'G'}</span>}
+                <div className={styles.holo}>
+                    <div className={styles.plate}><AstaWaves className={styles.waves} /></div>
+                    <div className={styles.photo}>
+                        {card.photo
+                            // eslint-disable-next-line @next/next/no-img-element
+                            ? <img src={card.photo} alt="" />
+                            : <span>{card.name.trim()[0]?.toUpperCase() || 'G'}</span>}
+                    </div>
+                    <div className={styles.head}><GentanalaWordmark /><AstaTimeStrip className={styles.strip} /></div>
+                    <div className={styles.text}>
+                        <p className={styles.name}>{card.name}</p>
+                        {card.handle && <p className={styles.handle}>@{card.handle}</p>}
+                        {place.length > 0 && <p className={styles.place}>{place.join(' · ')}</p>}
+                        {card.bio && <p className={styles.bio}>{card.bio}</p>}
+                        {shown.length > 0 && <ul className={styles.links}>
+                            {shown.map(link => <li key={link.id}>{link.icon}<span>{link.label}</span></li>)}
+                            {actions.length > shown.length && <li className={styles.more}>+{actions.length - shown.length}</li>}
+                        </ul>}
+                    </div>
+                    <div className={styles.lines} />
+                    <div className={styles.frame} />
                 </div>
-                <div className={styles.text}>
-                    <GentanalaWordmark className={styles.brand} />
-                    <p className={styles.name}>{card.name}</p>
-                    {place.map(line => <p key={line} className={styles.place}>{line}</p>)}
-                </div>
+                <div className={styles.scan} />
             </div>
 
             <div ref={top} className={styles.top}>

@@ -835,7 +835,7 @@ function PublicProfileInner() {
                         {canShowWatchCard(profile) && !designPreview && window.self === window.top && (
                             <WatchCardButton
                                 className="mb-5"
-                                card={{ name: profile.display_name || '', role: profile.job_title, company: profile.company, photo: profile.avatar_url }}
+                                card={{ name: profile.display_name || '', role: profile.job_title, company: profile.company, handle: profile.slug, bio: profile.bio, photo: profile.avatar_url }}
                                 primary={{ id: 'save', label: t('SAVE CONTACT'), icon: <Download aria-hidden="true" />, onClick: handleSaveContact }}
                                 actions={mainSocials.filter(link => link.url).map(link => ({
                                     id: link.id,

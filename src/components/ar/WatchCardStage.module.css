@@ -34,91 +34,244 @@
   height: 100%;
 }
 
-/* Letaknya diatur watch-scene.ts. Ukuran aslinya lebih besar dari yang tampil,
-   supaya tulisannya tetap tajam. */
+/* Hologram kartu. Letak dan --build (0-1, kartu terbentuk dari bawah) diatur
+   watch-scene.ts. Lapisannya dipisah di sumbu z supaya terasa berongga. */
 .card {
+  --build: 0;
+  --amber: 238, 138, 46;
   position: absolute;
   top: 0;
   left: 0;
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: 360px;
-  min-height: 196px;
-  padding: 18px 22px 18px 18px;
-  overflow: hidden;
-  border-radius: 26px;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 26px 50px rgba(20, 12, 8, .45), 0 2px 6px rgba(20, 12, 8, .3);
+  width: 300px;
+  color: #fff6e8;
   opacity: 0;
   pointer-events: none;
-  will-change: transform, opacity;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.holo {
+  position: relative;
+  border-radius: 24px;
+  clip-path: inset(calc((1 - var(--build)) * 100%) 0 0 0 round 24px);
+  transform-style: preserve-3d;
+}
+
+.card[data-built='false'] .holo {
+  animation: flicker .5s steps(1) infinite;
+}
+
+.card[data-built='true'] .holo {
+  clip-path: none;
+}
+
+/* Garis pemindai di tepi yang sedang terbentuk. */
+.scan {
+  position: absolute;
+  top: calc((1 - var(--build)) * 100%);
+  right: -16px;
+  left: -16px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #fff3dc 18%, #fff 50%, #fff3dc 82%, transparent);
+  box-shadow: 0 0 14px 3px rgba(var(--amber), .95), 0 10px 46px 14px rgba(var(--amber), .5);
+}
+
+.card[data-built='true'] .scan {
+  opacity: 0;
+  transition: opacity .5s;
+}
+
+.plate {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(58, 32, 16, .66), rgba(26, 14, 8, .86) 46%, rgba(44, 24, 12, .8));
+  box-shadow: 0 0 44px rgba(var(--amber), .38), inset 0 0 40px rgba(var(--amber), .24);
 }
 
 .waves {
   position: absolute;
-  inset: -34px 0 auto;
+  inset: auto 0 -40px;
   width: 100%;
-  height: 280px;
-  color: #e2d9ca;
+  height: 300px;
+  color: rgba(var(--amber), .26);
 }
 
+/* Foto memudar ke badan kartu, tanpa bingkai. */
 .photo {
   position: relative;
   display: flex;
-  flex: 0 0 122px;
   align-items: center;
   justify-content: center;
-  height: 160px;
+  height: 214px;
   overflow: hidden;
-  border-radius: 18px;
-  background: #ebe6dc;
-  color: var(--muted);
-  font-size: 56px;
+  border-radius: 24px 24px 0 0;
+  font-size: 90px;
   font-weight: 700;
+  transform: translateZ(16px);
+  -webkit-mask-image: linear-gradient(#000 74%, transparent);
+  mask-image: linear-gradient(#000 74%, transparent);
 }
 
 .photo img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: top;
+  object-position: center 15%;
+  filter: sepia(.28) saturate(1.15) contrast(1.06) brightness(1.06);
+}
+
+/* Foto terang pun tidak boleh menelan merek dan nama. */
+.photo::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(180deg, rgba(26, 14, 8, .62), rgba(26, 14, 8, 0) 30%, rgba(26, 14, 8, 0) 66%, rgba(26, 14, 8, .8) 94%);
+}
+
+.head {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  text-shadow: 0 1px 6px rgba(20, 10, 4, .9);
+  transform: translateZ(34px);
+}
+
+.strip {
+  transform: scale(.72);
+  transform-origin: right center;
 }
 
 .text {
   position: relative;
-  min-width: 0;
-  flex: 1;
+  margin-top: -32px;
+  padding: 0 18px 20px;
+  text-shadow: 0 0 12px rgba(var(--amber), .55), 0 1px 3px rgba(20, 10, 4, .8);
+  transform: translateZ(30px);
 }
 
-.brand {
-  display: block;
-  margin-bottom: 20px;
-  font-size: 13px;
+.name,
+.handle,
+.place,
+.bio {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .name {
-  display: -webkit-box;
-  margin: 0 0 8px;
-  overflow: hidden;
-  font-size: 27px;
+  font-size: 30px;
   font-weight: 700;
-  line-height: 1.06;
+  line-height: 1.04;
   letter-spacing: -.03em;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+}
+
+.handle {
+  margin-top: 4px;
+  color: #ffc98d;
+  font-size: 14px;
 }
 
 .place {
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted);
+  margin-top: 6px;
   font-size: 15px;
+  font-weight: 600;
   line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.bio {
+  display: -webkit-box;
+  margin-top: 8px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.42;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 9px;
+  border-radius: 11px;
+  background: rgba(var(--amber), .16);
+  box-shadow: inset 0 0 0 1px rgba(255, 196, 130, .42);
+  font-size: 12.5px;
+  line-height: 1.15;
+}
+
+.links svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: #ffc98d;
+}
+
+.links span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.links .more {
+  justify-content: center;
+}
+
+/* Garis halus khas hologram, plus kilau yang lewat pelan. */
+.lines {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: repeating-linear-gradient(180deg, rgba(255, 226, 184, .07) 0 1px, transparent 1px 4px);
+  transform: translateZ(18px);
+}
+
+.lines::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background: linear-gradient(180deg, transparent 40%, rgba(255, 214, 160, .2) 50%, transparent 60%);
+  animation: sweep 4.6s linear infinite;
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid rgba(255, 200, 138, .85);
+  border-radius: 24px;
+  box-shadow: 0 0 16px rgba(var(--amber), .7), inset 0 0 14px rgba(var(--amber), .4);
+  transform: translateZ(8px);
+}
+
+@keyframes sweep {
+  from { transform: translateY(-60%); }
+  to { transform: translateY(60%); }
+}
+
+@keyframes flicker {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .82; }
 }
 
 .top {
@@ -256,8 +409,55 @@
   outline-offset: 2px;
 }
 
+/* HP pendek: tautannya cukup di tombol bawah, tulisannya jangan mengecil. */
+@media (max-height: 700px) {
+  .links {
+    display: none;
+  }
+
+  .photo {
+    height: 170px;
+  }
+}
+
 /* HP dimiringkan: tombol satu baris supaya kartunya dapat tempat. */
 @media (max-height: 480px) {
+  .card {
+    width: 400px;
+  }
+
+  .photo {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 160px;
+    height: auto;
+    border-radius: 24px 0 0 24px;
+    -webkit-mask-image: linear-gradient(90deg, #000 60%, transparent);
+    mask-image: linear-gradient(90deg, #000 60%, transparent);
+  }
+
+  .head {
+    left: 172px;
+  }
+
+  .text {
+    min-height: 180px;
+    margin: 0 0 0 154px;
+    padding-top: 48px;
+  }
+
+  .name {
+    font-size: 26px;
+  }
+
+  .bio {
+    -webkit-line-clamp: 3;
+  }
+
+  .strip {
+    display: none;
+  }
+
   .actions {
     flex-direction: row;
     max-width: 620px;
@@ -274,7 +474,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .actions {
+  .actions,
+  .holo,
+  .lines::after {
     animation: none;
   }
 }
