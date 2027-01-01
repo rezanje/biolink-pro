@@ -138,6 +138,7 @@ async function translateWithProvider(status, payload, options = {}) {
             from: () => ({ select() { return this }, eq() { return this }, maybeSingle: async () => ({ data: { tier: 'PREMIUM', is_public: true, theme: {} } }) }),
         }) },
         '@/lib/profile-display.mjs': policy,
+        '@/lib/request-origin.mjs': await import('../src/lib/request-origin.mjs'),
     })
     try {
         return await route.POST(new Request('https://example.com/api/interpreter/translate', {

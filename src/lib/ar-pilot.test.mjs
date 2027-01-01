@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { parsePilotUserIds, isArPilot, arCardFromProfile, normalizeSlug, arModeFor, previewSlugsFor, arConfigSummary } from './ar-pilot.mjs'
+import { parsePilotUserIds, isArPilot, arCardFromProfile, normalizeSlug, arModeFor, previewSlugsFor, arConfigSummary, deploymentEnv } from './ar-pilot.mjs'
 
 const P = 'a0000000-0000-0000-0000-0000000000a1'
 const ids = parsePilotUserIds(` ${P.toUpperCase()} , bukan-uuid,,`)
@@ -30,6 +30,16 @@ assert.equal(previewSlugsFor({ VERCEL_ENV: 'production', VERCEL_GIT_COMMIT_REF: 
 assert.equal(previewSlugsFor({}).size, 0)
 assert.deepEqual([...previewSlugsFor({ AR_PREVIEW_SLUGS: ' Contoh-1 ,../x' })], ['contoh-1'])
 assert.deepEqual(arConfigSummary({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'feat/ar-hologram' }), { environment: 'preview', pilotProfiles: 0, previewAccounts: 0, previewProfiles: 1 })
+
+// Lingkungan deployment (Vercel atau VPS)
+assert.equal(deploymentEnv({ APP_ENV: 'production' }), 'production')                       // VPS
+assert.equal(deploymentEnv({ APP_ENV: 'Staging ', VERCEL_ENV: 'production' }), 'staging')  // APP_ENV menang
+assert.equal(deploymentEnv({ VERCEL_ENV: 'preview' }), 'preview')                          // Vercel
+assert.equal(deploymentEnv({ NODE_ENV: 'production' }), 'production')                     // env lupa diisi: tetap tertutup
+assert.equal(deploymentEnv({ NODE_ENV: 'development' }), 'local')
+assert.equal(previewSlugsFor({ APP_ENV: 'production', AR_PREVIEW_SLUGS: 'rezanje' }).size, 0)
+assert.equal(previewSlugsFor({ NODE_ENV: 'production', AR_PREVIEW_SLUGS: 'rezanje' }).size, 0)
+
 
 // Pengaturan admin per akun (profiles.ar_access)
 const none = parsePilotUserIds('')

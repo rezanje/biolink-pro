@@ -1,12 +1,13 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { requestOrigin } from '@/lib/request-origin.mjs'
 import { adminClient, calendarConfig, owner } from '@/lib/meetings/server'
 import { encryptTokens, readOAuthState } from '@/lib/meetings/crypto.mjs'
 import { calendarIdentity, exchangeCode } from '@/lib/meetings/google-calendar.mjs'
 export const runtime = 'nodejs'
 export async function GET(request: Request) {
     const config = calendarConfig()
-    const destination = new URL('/dashboard/ai-assistant', config?.origin || new URL(request.url).origin)
+    const destination = new URL('/dashboard/ai-assistant', config?.origin || requestOrigin(request))
     const cookieStore = await cookies()
     const stored = cookieStore.get('gentanala-calendar-state')?.value
     cookieStore.delete({ name: 'gentanala-calendar-state', path: '/api/calendar' })

@@ -1,12 +1,13 @@
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
+import { requestOrigin } from '@/lib/request-origin.mjs'
 import { adminClient, calendarConfig, owner } from '@/lib/meetings/server'
 import { createOAuthState, readOAuthState } from '@/lib/meetings/crypto.mjs'
 import { authorizationUrl } from '@/lib/meetings/google-calendar.mjs'
 export const runtime = 'nodejs'
 export async function GET(request: Request) {
     const config = calendarConfig()
-    const fallback = new URL('/dashboard/ai-assistant?calendar=unavailable', config?.origin || new URL(request.url).origin)
+    const fallback = new URL('/dashboard/ai-assistant?calendar=unavailable', config?.origin || requestOrigin(request))
     try {
         if (!config) return NextResponse.redirect(fallback)
         const { user } = await owner()

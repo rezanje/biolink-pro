@@ -1,0 +1,38 @@
+# Project Docker Manager di VPS: biolink-pro (/docker/biolink-pro/).
+# Pola sama dengan gentanala-erp: Traefik jalan dengan network_mode: host dan
+# provider Docker, jadi container cukup di network default project-nya
+# (biolink-pro_default) tanpa membuka port ke host.
+# Tanpa variabel ${...} dan env_file dalam bentuk daftar: syarat editor hPanel.
+# Saat cutover, ganti new.gentanala.com di label router menjadi my.gentanala.com.
+# Environment (kunci rahasia) diisi di hPanel, contoh: deploy/env.example.
+
+name: biolink-pro
+
+services:
+  biolink:
+    image: ghcr.io/rezanje/biolink-pro:latest
+    pull_policy: always
+    env_file:
+      - .env
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=biolink-pro_default
+      - traefik.http.routers.biolink-pro.rule=Host(`new.gentanala.com`)
+      - traefik.http.routers.biolink-pro.entrypoints=websecure
+      - traefik.http.routers.biolink-pro.tls=true
+      - traefik.http.routers.biolink-pro.tls.certresolver=letsencrypt
+      - traefik.http.routers.biolink-pro.service=biolink-pro
+      - traefik.http.services.biolink-pro.loadbalancer.server.port=3000
