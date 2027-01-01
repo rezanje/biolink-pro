@@ -1,3 +1,5 @@
+> **Superseded.** Live Translate now uses the Claude API; see [live-translate.md](live-translate.md). `OPENROUTER_API_KEY` is no longer read. The notes below are kept as a record of the pilot.
+
 # OpenRouter founder translation pilot
 
 Status: implementation verified; server credential saved as Secret for Production and Preview. Production release pending.
