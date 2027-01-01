@@ -21,6 +21,7 @@ export async function middleware(request: NextRequest) {
         || pathname.startsWith('/tap')
         || pathname.startsWith('/auth')
         || pathname.startsWith('/gift')
+        || pathname.startsWith('/ar/')
 
     // Check if it's a public profile route (slug at root level)
     const reservedPaths = ['privacy', 'terms', 'login', 'register', 'dashboard', 'activate', 'api', '_next', 'favicon.ico', 'admin', 'tap', 'auth', 'get-started', 'gift', 'kado']
