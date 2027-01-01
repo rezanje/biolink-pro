@@ -34,7 +34,8 @@ const LOCK_FRAMES = 7
 const ATTACH_FRAMES = 3
 const LOST_MS = 450
 const HOLE_MS = 85
-const RISE_MS = 1150
+/** Hologram terbentuk: sinar dulu, lalu kartu dipindai dari bawah ke atas. */
+const RISE_MS = 2300
 const ORANGE = '238,138,46'
 const CREAM = '255,244,224'
 
@@ -66,12 +67,17 @@ export class WatchScene {
     private lostAt = 0
     private stick = 0
     private ring = 1
+    private dim = 0
+    private beam = 0
     private firstHole = 0
     private turn = 0
     /** Tempat terakhir jam terlihat (atau ditunjuk), piksel video. */
     private guess: { x: number; y: number; d: number } | null = null
     private pose: WatchPose | null = null
     private at: { x: number; y: number; w: number; tx: number; ty: number } | null = null
+
+    /** Kartu seperti yang terakhir tampil di layar, untuk pangkal dan ujung sinarnya. */
+    private shown: { x: number; y: number; w: number; h: number } | null = null
 
     private sent = ''
     private frames = 0
@@ -259,7 +265,12 @@ export class WatchScene {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
         this.ring += ((this.phase === 'search' ? 1 : 0) - this.ring) * ease(9, dt)
         if (this.ring > 0.02) this.drawGuide(ctx)
-        if (this.phase !== 'search' && this.pose && (this.attached || this.manual || this.phase === 'light')) this.drawHoles(ctx, view, this.pose)
+        const held = this.attached || this.manual || this.phase === 'light'
+        this.dim += ((this.phase === 'search' ? 0 : 1) - this.dim) * ease(3.5, dt)
+        this.beam += ((this.phase === 'card' && held ? 1 : 0) - this.beam) * ease(4.5, dt)
+        if (this.dim > 0.01) this.drawDim(ctx, view, held)
+        if (this.beam > 0.01 && this.pose && this.shown) this.drawBeam(ctx, view, this.pose, this.shown)
+        if (this.phase !== 'search' && this.pose && held) this.drawHoles(ctx, view, this.pose)
     }
 
     private drawGuide(ctx: CanvasRenderingContext2D) {
@@ -281,6 +292,88 @@ export class WatchScene {
             ctx.arc(ring.x + Math.cos(a) * r * 0.74, ring.y + Math.sin(a) * r * 0.74, 3 + on * 2, 0, Math.PI * 2)
             ctx.fillStyle = on > 0.05 ? `rgba(${ORANGE},${0.55 + on * 0.45})` : `rgba(${CREAM},.85)`
             ctx.fill()
+        }
+        ctx.restore()
+    }
+
+    /** Ruangan meredup supaya cahaya hologramnya kelihatan; muka jamnya tetap terang. */
+    private drawDim(ctx: CanvasRenderingContext2D, view: ReturnType<typeof makeView>, held: boolean) {
+        const shade = (a: number) => `rgba(14,8,5,${(a * this.dim).toFixed(3)})`
+        if (held && this.pose) {
+            const c = facePoint(view, this.pose, 0, 0), e = facePoint(view, this.pose, 1, 0)
+            const r = Math.hypot(e.x - c.x, e.y - c.y)
+            const g = ctx.createRadialGradient(c.x, c.y, r * 0.7, c.x, c.y, r * 2.6)
+            g.addColorStop(0, shade(0.12))
+            g.addColorStop(1, shade(0.62))
+            ctx.fillStyle = g
+        } else ctx.fillStyle = shade(0.62)
+        ctx.fillRect(0, 0, view.width, view.height)
+    }
+
+    /** Sinar proyektor: dari 12 lubang ke badan kartu, dengan cincin dan butir cahaya yang naik. */
+    private drawBeam(ctx: CanvasRenderingContext2D, view: ReturnType<typeof makeView>, pose: WatchPose, to: { x: number; y: number; w: number; h: number }) {
+        const { r } = Lacak.BENTUK, count = Lacak.LUB
+        const t = this.phase === 'card' ? (performance.now() - this.phaseAt) / RISE_MS : 1
+        // Kuat waktu kartunya terbentuk, lalu tinggal tipis supaya kartunya enak dibaca.
+        const power = this.beam * (0.42 + 0.58 * (1 - unit((t - 0.75) / 0.5)))
+        const holes = Array.from({ length: count }, (_, k) => {
+            const a = (k / count) * Math.PI * 2
+            return facePoint(view, pose, r * Math.cos(a), r * Math.sin(a))
+        })
+        const c = facePoint(view, pose, 0, 0)
+        const radius = Math.max(...holes.map(h => Math.abs(h.x - c.x)))
+        const foot = to.y + to.h / 2, high = to.y - to.h * 0.1
+        ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
+
+        const cone = ctx.createLinearGradient(0, c.y, 0, high)
+        cone.addColorStop(0, `rgba(${ORANGE},${0.5 * power})`)
+        cone.addColorStop(0.45, `rgba(${ORANGE},${0.22 * power})`)
+        cone.addColorStop(1, `rgba(${ORANGE},0)`)
+        ctx.fillStyle = cone
+        ctx.beginPath()
+        ctx.moveTo(c.x - radius, c.y)
+        ctx.lineTo(to.x - to.w * 0.56, high)
+        ctx.lineTo(to.x + to.w * 0.56, high)
+        ctx.lineTo(c.x + radius, c.y)
+        ctx.fill()
+
+        // Satu berkas tipis per lubang, menyebar ke lebar kartu.
+        for (const h of holes) {
+            const side = radius ? (h.x - c.x) / radius : 0
+            const x = to.x + side * to.w * 0.5, y = foot - to.h * 0.35
+            const ray = ctx.createLinearGradient(h.x, h.y, x, y)
+            ray.addColorStop(0, `rgba(${CREAM},${0.6 * power})`)
+            ray.addColorStop(1, `rgba(${ORANGE},0)`)
+            ctx.strokeStyle = ray
+            ctx.lineWidth = 1.4
+            ctx.beginPath()
+            ctx.moveTo(h.x, h.y)
+            ctx.lineTo(x, y)
+            ctx.stroke()
+        }
+
+        if (!this.still) {
+            // Cincin lepas dari muka jam, memipih, dan melebar ke kaki kartu.
+            for (let i = 0; i < 3; i++) {
+                const q = (this.clock * 0.42 + i / 3) % 1, e = easeOut(q)
+                const rx = radius + (to.w * 0.5 - radius) * e
+                ctx.strokeStyle = `rgba(${CREAM},${0.5 * power * Math.sin(Math.PI * q)})`
+                ctx.lineWidth = 1.5
+                ctx.beginPath()
+                ctx.ellipse(c.x + (to.x - c.x) * e, c.y + (foot - c.y) * e, rx, rx * (1 - 0.86 * e), 0, 0, Math.PI * 2)
+                ctx.stroke()
+            }
+            for (let i = 0; i < 30; i++) {
+                const h = holes[(i * 5) % count]
+                const q = (this.clock * (0.3 + (i % 5) * 0.05) + i * 0.377) % 1
+                const x = to.x + (((i * 0.618) % 1) - 0.5) * to.w * 1.05, y = foot - to.h * ((i * 0.271) % 1) * 0.8
+                const e = q * q * (3 - 2 * q)
+                ctx.fillStyle = `rgba(${CREAM},${0.9 * power * Math.sin(Math.PI * q)})`
+                ctx.beginPath()
+                ctx.arc(h.x + (x - h.x) * e + Math.sin(this.clock * 2 + i) * 3, h.y + (y - h.y) * e, 1 + (i % 3) * 0.5, 0, Math.PI * 2)
+                ctx.fill()
+            }
         }
         ctx.restore()
     }
@@ -340,16 +433,22 @@ export class WatchScene {
         now.tx += (to.tilt.x - now.tx) * ease(5, dt)
         now.ty += (to.tilt.y - now.ty) * ease(5, dt)
 
-        // Naik dari pusat jam dulu dalam keadaan terlipat, lalu terbuka.
+        // Hologram: sinar keluar dari jam, lalu kartu naik sambil dipindai dari bawah ke atas.
         const t = this.still ? 1 : unit((performance.now() - this.phaseAt) / RISE_MS)
-        const rise = easeOut(unit(t / 0.75)), open = easeOut(unit((t - 0.3) / 0.7))
+        const rise = easeOut(unit((t - 0.12) / 0.6)), build = unit((t - 0.18) / 0.78)
         const from = held ? watch : now
         const x = from.x + (now.x - from.x) * rise, y = from.y + (now.y - from.y) * rise
-        const scale = (now.w / card.offsetWidth) * (0.22 + 0.78 * rise)
-        const angle = Math.hypot(now.tx, now.ty)
-        card.style.opacity = String(unit(t * 6))
+        const scale = (now.w / card.offsetWidth) * (0.3 + 0.7 * rise)
+        this.shown = { x, y, w: card.offsetWidth * scale, h: card.offsetHeight * scale }
+        // Goyang pelan supaya lapisan hologramnya terasa berongga.
+        const sway = this.still ? 0 : t
+        const tx = now.tx + Math.sin(this.clock * 0.9) * 0.035 * sway
+        const ty = now.ty + Math.sin(this.clock * 0.65) * 0.085 * sway
+        const angle = Math.hypot(tx, ty)
+        card.style.opacity = t < 0.18 ? '0' : '1'
+        card.style.setProperty('--build', build.toFixed(4))
+        card.dataset.built = String(build >= 1)
         card.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) translate(-50%,-50%) perspective(900px) `
-            + `rotate3d(${(angle ? now.tx / angle : 1).toFixed(4)},${(angle ? now.ty / angle : 0).toFixed(4)},0,${angle.toFixed(4)}rad) `
-            + `rotateX(${(-78 * (1 - open)).toFixed(2)}deg) scale(${scale.toFixed(4)})`
+            + `rotate3d(${(angle ? tx / angle : 1).toFixed(4)},${(angle ? ty / angle : 0).toFixed(4)},0,${angle.toFixed(4)}rad) scale(${scale.toFixed(4)})`
     }
 }

@@ -9,6 +9,8 @@ export interface WatchCard {
     name: string
     role?: string
     company?: string
+    handle?: string
+    bio?: string
     photo?: string
 }
 

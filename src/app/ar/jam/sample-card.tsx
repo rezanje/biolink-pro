@@ -17,7 +17,7 @@ const PHOTO = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w
 <path d="M72 140c-8-58 20-86 52-84 34 0 54 30 44 84-4-26-14-40-26-48-22 12-46 10-58 8-6 10-10 22-12 40z" fill="#1e140f"/>
 <path d="M92 222l28 30 28-30 10 6-38 72-38-72z" fill="#f4f2ec"/></svg>`)}`
 
-const CARD = { name: 'Raka Wirasena', role: 'Direktur Kreatif', company: 'Studio Lintang', photo: PHOTO }
+const CARD = { name: 'Raka Wirasena', role: 'Direktur Kreatif', company: 'Studio Lintang', handle: 'kartu-contoh', bio: 'Merancang identitas merek dan ruang pamer untuk jenama lokal. Senang ngobrol soal kayu, cahaya, dan kopi.', photo: PHOTO }
 
 const SAVE: WatchCardAction = {
     id: 'save',

@@ -5,9 +5,9 @@
 export const ZOOM = 1.7
 /** Panjang fokus kamera HP, dibanding sisi terpanjang videonya. */
 const FOCAL = 0.785
-/** Kartu hanya ikut sebagian kecil miringnya jam; sisanya selalu condong ke layar. */
-const TILT_SHARE = 0.4
-const TILT_MAX = (16 * Math.PI) / 180
+/** Kartu hanya ikut sebagian miringnya jam; sisanya selalu condong ke layar. */
+const TILT_SHARE = 0.5
+const TILT_MAX = (18 * Math.PI) / 180
 
 const clamp = (v, lo, hi) => (hi < lo ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)))
 
@@ -18,9 +18,9 @@ export function makeView(width, height, videoWidth, videoHeight) {
     return { width, height, videoWidth, videoHeight, scale, focal }
 }
 
-/** Lingkaran penunjuk: tempat menaruh jam di layar. */
+/** Lingkaran penunjuk: tempat menaruh jam di layar. Di HP tegak agak ke bawah, supaya hologramnya muat di atas jam. */
 export function guideRing(width, height) {
-    return { x: width / 2, y: height * 0.42, d: Math.min(width * 0.52, height * 0.34) }
+    return { x: width / 2, y: height * (height > width ? 0.62 : 0.42), d: Math.min(width * 0.5, height * 0.3) }
 }
 
 export function screenToVideo(view, x, y) {
@@ -85,21 +85,23 @@ export function cardTilt(R) {
 }
 
 /**
- * Tujuan kartu di layar. Kartu melayang tepat di atas pusat jam, selalu cukup
- * besar untuk dibaca, dan tidak pernah keluar dari area aman.
+ * Tujuan kartu di layar. Kartu melayang di atas jam dan muka jamnya tetap
+ * kelihatan sebisanya, tapi kartu tidak pernah mengecil sampai susah dibaca
+ * dan tidak pernah keluar dari area aman.
  * @param {{x:number,y:number,d:number,R:number[]}|null} watch null = jam hilang, kartu ke tengah layar
  * @param {{width:number,height:number,top:number,bottom:number,ratio:number}} area ratio = tinggi/lebar kartu
  */
 export function cardTarget(watch, area) {
     const { width, height, top, bottom, ratio } = area
-    const widest = Math.min(width - 32, 340, (height - top - bottom) / ratio)
-    if (!watch) return { x: width / 2, y: top + (height - top - bottom) / 2, w: widest, tilt: { x: 0, y: 0 } }
-    const w = clamp(watch.d * 1.55, Math.min(260, widest), widest)
+    const room = height - top - bottom
+    const widest = Math.min(width - 40, ratio < 1 ? 420 : 330, room / ratio)
+    if (!watch) return { x: width / 2, y: top + room / 2, w: widest, tilt: { x: 0, y: 0 } }
+    const edge = watch.y - watch.d * 0.26
+    const w = clamp((edge - top) / ratio, widest * 0.84, widest)
     const h = w * ratio
-    const lift = h / 2 + watch.d * 0.12
     return {
-        x: clamp(watch.x - watch.R[2] * lift * 0.5, w / 2 + 12, width - w / 2 - 12),
-        y: clamp(watch.y - lift, top + h / 2, height - bottom - h / 2),
+        x: clamp(watch.x - watch.R[2] * h * 0.25, w / 2 + 12, width - w / 2 - 12),
+        y: clamp(edge - h / 2, top + h / 2, height - bottom - h / 2),
         w,
         tilt: cardTilt(watch.R),
     }
