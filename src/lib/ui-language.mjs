@@ -11,6 +11,20 @@ export function uiLanguage(value) {
 }
 
 export const UI_MESSAGES = {
+    'Bring it out of the watch': ['Munculin dari jam', '让名片从手表中升起'],
+    'Allow the camera first': ['Izinin kameranya dulu, ya', '请先允许使用相机'],
+    'Uses your camera. The picture is only processed on your phone, never sent or saved.': ['Pakai kamera. Gambarnya cuma diolah di HP lo, nggak dikirim atau disimpan.', '会使用相机。画面只在你的手机上处理，不会上传或保存。'],
+    'Camera access was not allowed. The full card is still here.': ['Kameranya nggak diizinin. Nggak apa-apa, kartunya tetap lengkap di sini.', '未获得相机权限。完整名片仍在这里。'],
+    'The camera could not be opened here. The full card is still here.': ['Kamera nggak bisa dibuka di sini. Kartunya tetap lengkap, kok.', '无法在此打开相机。完整名片仍在这里。'],
+    'The camera stopped. The full card is still here.': ['Kameranya berhenti. Kartunya tetap lengkap di sini.', '相机已停止。完整名片仍在这里。'],
+    'Point back at the watch': ['Arahin lagi ke jamnya', '请重新对准手表'],
+    'Got it. Hold still': ['Dapet. Tahan sebentar', '已识别，请保持不动'],
+    'Not found yet. Touch the watch on screen': ['Belum kebaca. Sentuh jamnya di layar', '尚未识别。请点击屏幕上的手表'],
+    'Try a brighter spot, away from reflections': ['Cari tempat yang lebih terang, hindari pantulan', '请换到更亮的地方，避开反光'],
+    'Fit the watch in the circle, about 20 cm away': ['Pasin jamnya di lingkaran, jaraknya sekitar 20 cm', '将手表放入圆圈，距离约 20 厘米'],
+    'Point at the watch': ['Arahin ke jamnya', '请对准手表'],
+    'Close the camera and go back to the card': ['Tutup kamera, balik ke kartu', '关闭相机并返回名片'],
+    "{name}'s card from the watch": ['Kartu nama {name} dari jam', '{name} 的手表名片'],
     'Notifications': ['Notifikasi', '通知'],
     'People who saved your card. Saving back is optional.': ['Orang yang menyimpan kartu lo. Simpan balik kalau lo mau.', '有人收藏了你的名片。你可以选择回存。'],
     '{name} saved your card.': ['{name} menyimpan kartu lo.', '{name} 收藏了你的名片。'],

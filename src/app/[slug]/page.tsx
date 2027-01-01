@@ -18,6 +18,7 @@ import AstaAnimation, { AstaTimeStrip, AstaWaves, GentanalaWordmark } from '@/co
 import AIAssistant from '@/components/profile/AIAssistant'
 import PortraitGallery from '@/components/profile/PortraitGallery'
 import Concierge from '@/components/assistant/Concierge'
+import WatchCardButton from '@/components/ar/WatchCardButton'
 import PublicInterpreter from '@/components/interpreter/PublicInterpreter'
 import SaveCardButton from '@/components/profile/SaveCardButton'
 import PetBuddy from '@/components/pet/PetBuddy'
@@ -29,6 +30,7 @@ import { activeRedirectUrl, normalizeUrl } from '@/lib/redirect-mode.mjs'
 import { NeonSkyline } from '@/components/profile/NeonSkyline'
 import { cardTemplate, cardFont, cardAccent, accentTextColor, canUsePremiumDesign, cardThemeForPreview, cardThemeForTemplate, publicCardTemplate, isExclusiveTemplate, lockedEventTemplate } from '@/lib/card-design.mjs'
 import { canUsePublicTranslate } from '@/lib/profile-display.mjs'
+import { canShowWatchCard } from '@/lib/ar/watch-card-access.mjs'
 import { UiLanguageProvider, UiLanguageSelect, useUiLanguage } from '@/components/UiLanguageProvider'
 
 // WhatsApp SVG Icon
@@ -827,6 +829,22 @@ function PublicProfileInner() {
 
                         {canUsePublicTranslate(profile) && (
                             <PublicInterpreter profileSlug={profile.slug} displayName={profile.display_name} />
+                        )}
+
+                        {/* Di dalam iframe (mis. contoh kartu di beranda) kamera memang tidak diizinkan. */}
+                        {canShowWatchCard(profile) && !designPreview && window.self === window.top && (
+                            <WatchCardButton
+                                className="mb-5"
+                                card={{ name: profile.display_name || '', role: profile.job_title, company: profile.company, photo: profile.avatar_url }}
+                                primary={{ id: 'save', label: t('SAVE CONTACT'), icon: <Download aria-hidden="true" />, onClick: handleSaveContact }}
+                                actions={mainSocials.filter(link => link.url).map(link => ({
+                                    id: link.id,
+                                    label: link.title || t('Open social profile'),
+                                    icon: renderIcon(link.icon),
+                                    href: link.url,
+                                    onClick: () => handleLinkClick(link.id, link),
+                                }))}
+                            />
                         )}
 
                         {arMode && (
