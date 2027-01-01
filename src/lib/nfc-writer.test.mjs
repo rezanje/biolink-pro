@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tapUrl, serialFromUrl, groupBatches, recordsToStrings, decideTagAction, nextPending } from './nfc-writer.mjs'
+import { tapUrl, serialFromUrl, groupBatches, recordsToStrings, decideTagAction, nextPending, mayHaveWritten } from './nfc-writer.mjs'
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
@@ -86,4 +86,23 @@ test('groupBatches keeps bundle pairs together and numbers packages', () => {
     assert.equal(b.packages, 2)
     assert.equal(b.packageNo.p2, 2)
     assert.equal(b.unique, 4)
+})
+
+test('tulis gagal: kartu lain tidak boleh langsung dapat link yang sama', () => {
+    const state = { lastUid: null, lastAt: 0, now: 0, knownSerials: new Set([A]), overwriteForeign: false }
+    const act = (uid, suspect, contents = []) => decideTagAction({ uid, contents }, { ...state, suspect }).action
+    assert.equal(act('t2', { uid: 't1' }), 'verify')
+    assert.equal(act(null, { uid: null }), 'verify')
+    assert.equal(act('t1', { uid: 't1' }), 'write')
+    assert.equal(act('t2', null), 'write')
+    // Ternyata sudah masuk: dikenali dari isinya.
+    assert.equal(act('t1', { uid: 't1' }, [`https://x.id/tap/${A}`]), 'skip')
+    assert.equal(mayHaveWritten('NetworkError'), true)
+    assert.equal(mayHaveWritten('AbortError'), true)
+    assert.equal(mayHaveWritten('NotSupportedError'), false)
+})
+
+test('nextPending melewati link yang ditahan', () => {
+    assert.equal(nextPending([{ status: 'held' }, { status: 'done' }, { status: 'error' }], 0), 2)
+    assert.equal(nextPending([{ status: 'held' }, { status: 'done' }], 0), -1)
 })

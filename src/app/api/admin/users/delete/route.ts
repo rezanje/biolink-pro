@@ -1,6 +1,7 @@
 
 import { NextResponse } from 'next/server'
 import { adminSession } from '@/lib/admin-session'
+import { markUsedBeforeDetach } from '@/lib/nfc-tracking'
 import { canManageTarget } from '@/lib/admin-authority.mjs'
 
 export async function DELETE(request: Request) {
@@ -63,6 +64,7 @@ export async function DELETE(request: Request) {
                 return NextResponse.json({ error: 'Serial ID is required for unclaim' }, { status: 400 })
             }
 
+            await markUsedBeforeDetach(supabaseAdmin, 'id', serialId)
             const { error: unclaimError } = await supabaseAdmin
                 .from('serial_numbers')
                 .update({
@@ -101,6 +103,7 @@ export async function DELETE(request: Request) {
             // ACTION: FULL DELETE
 
             // A. Cleanup serials first (Unlink)
+            await markUsedBeforeDetach(supabaseAdmin, 'owner_id', targetAuthId)
             const { error: serialError } = await supabaseAdmin
                 .from('serial_numbers')
                 .update({
