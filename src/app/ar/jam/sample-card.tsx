@@ -2,6 +2,7 @@
 
 import { Download, Globe, Instagram, Linkedin, Mail, MessageCircle } from 'lucide-react'
 import WatchCardButton, { type WatchCardAction } from '@/components/ar/WatchCardButton'
+import { UiLanguageProvider } from '@/components/UiLanguageProvider'
 import { AstaTimeStrip, AstaWaves, GentanalaWordmark } from '@/components/special/AstaAnimation'
 import { downloadVCard } from '@/lib/vcard'
 
@@ -34,12 +35,15 @@ const ACTIONS: WatchCardAction[] = [
 ]
 
 export default function SampleCard() {
+    return <UiLanguageProvider mode="visitor"><Sample /></UiLanguageProvider>
+}
+
+function Sample() {
     return (
         <div
             className="public-card relative min-h-screen font-sans md:mx-auto md:my-8 md:min-h-0 md:max-w-[430px] md:overflow-hidden md:rounded-[40px] md:border md:shadow-2xl"
             data-card-template="asta"
             data-card-mode="light"
-            lang="id"
         >
             <header className="card-asta-header">
                 <GentanalaWordmark className="text-[17px]" />

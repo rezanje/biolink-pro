@@ -4,18 +4,19 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { AstaWaves, GentanalaWordmark } from '@/components/special/AstaAnimation'
+import { useUiLanguage } from '@/components/UiLanguageProvider'
 import { TOUCH_AFTER, WatchScene, type SceneInfo, type SceneStatus } from '@/lib/ar/watch-scene'
 import type { WatchCardAction, WatchCardStageProps } from './WatchCardButton'
 import styles from './WatchCardStage.module.css'
 
 function hintFor({ phase, attached, seconds }: SceneStatus, manual: boolean) {
     if (phase === 'light') return ''
-    if (phase === 'card') return attached || manual ? '' : 'Arahin lagi ke jamnya'
-    if (attached) return 'Dapet. Tahan sebentar'
-    if (seconds >= TOUCH_AFTER) return 'Belum kebaca. Sentuh jamnya di layar'
-    if (seconds >= 9) return 'Cari tempat yang lebih terang, hindari pantulan'
-    if (seconds >= 5) return 'Pasin jamnya di lingkaran, jaraknya sekitar 20 cm'
-    return 'Arahin ke jamnya'
+    if (phase === 'card') return attached || manual ? '' : 'Point back at the watch'
+    if (attached) return 'Got it. Hold still'
+    if (seconds >= TOUCH_AFTER) return 'Not found yet. Touch the watch on screen'
+    if (seconds >= 9) return 'Try a brighter spot, away from reflections'
+    if (seconds >= 5) return 'Fit the watch in the circle, about 20 cm away'
+    return 'Point at the watch'
 }
 
 function Action({ action, className }: { action: WatchCardAction; className: string }) {
@@ -23,12 +24,13 @@ function Action({ action, className }: { action: WatchCardAction; className: str
     const content = <>{action.icon}{wide && <span>{action.label}</span>}</>
     const label = wide ? undefined : action.label
     return action.href
-        ? <a className={className} href={action.href} onClick={action.onClick} aria-label={label} title={label} target="_blank" rel="noopener noreferrer">{content}</a>
+        ? <a className={className} href={action.href} onClick={action.onClick} aria-label={label} title={label} {...(/^https?:/i.test(action.href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{content}</a>
         : <button type="button" className={className} onClick={action.onClick} aria-label={label} title={label}>{content}</button>
 }
 
 /** Layar kamera: jam dicari, 12 lubangnya menyala, lalu kartu keluar dan menempel di atasnya. */
 export default function WatchCardStage({ card, primary, actions, stream, debug, onClose }: WatchCardStageProps) {
+    const { t } = useUiLanguage()
     const root = useRef<HTMLDivElement>(null)
     const video = useRef<HTMLVideoElement>(null)
     const backdrop = useRef<HTMLCanvasElement>(null)
@@ -81,7 +83,7 @@ export default function WatchCardStage({ card, primary, actions, stream, debug, 
     const place = [card.role, card.company].filter(Boolean)
 
     return createPortal(
-        <div ref={root} className={styles.stage} role="dialog" aria-modal="true" aria-label={`Kartu nama ${card.name} dari jam`} tabIndex={-1} data-phase={status.phase} data-attached={status.attached}>
+        <div ref={root} className={styles.stage} role="dialog" aria-modal="true" aria-label={t("{name}'s card from the watch", { name: card.name })} tabIndex={-1} data-phase={status.phase} data-attached={status.attached}>
             <video ref={video} className={styles.video} playsInline muted aria-hidden="true" />
             <canvas ref={backdrop} className={styles.layer} aria-hidden="true" />
             <canvas
@@ -111,8 +113,8 @@ export default function WatchCardStage({ card, primary, actions, stream, debug, 
             </div>
 
             <div ref={top} className={styles.top}>
-                <p role="status" className={styles.hint} data-empty={!hint}>{hint}</p>
-                <button type="button" className={styles.close} onClick={() => onClose()} aria-label="Tutup kamera, balik ke kartu"><X aria-hidden="true" /></button>
+                <p role="status" className={styles.hint} data-empty={!hint}>{hint && t(hint)}</p>
+                <button type="button" className={styles.close} onClick={() => onClose()} aria-label={t('Close the camera and go back to the card')}><X aria-hidden="true" /></button>
             </div>
 
             <div ref={bar} className={styles.bar}>
@@ -124,7 +126,7 @@ export default function WatchCardStage({ card, primary, actions, stream, debug, 
                         <Action action={primary} className={styles.primary} />
                         {actions.length > 0 && <div className={styles.icons}>{actions.map(action => <Action key={action.id} action={action} className={styles.icon} />)}</div>}
                     </div>
-                    : <p className={styles.privacy}>Gambar kamera cuma diolah di HP lo, nggak dikirim atau disimpan.</p>}
+                    : <p className={styles.privacy}>{t('Uses your camera. The picture is only processed on your phone, never sent or saved.')}</p>}
             </div>
         </div>,
         document.body,

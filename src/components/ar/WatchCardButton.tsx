@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ScanLine } from 'lucide-react'
+import { useUiLanguage } from '@/components/UiLanguageProvider'
 import { openBackCamera, stopCamera } from '@/lib/ar/open-camera'
 
 export interface WatchCard {
@@ -39,6 +40,7 @@ type Stage = { view: ComponentType<WatchCardStageProps>; stream: MediaStream }
  * kartu nama biasa di belakangnya tetap utuh.
  */
 export default function WatchCardButton({ className = '', ...props }: Omit<WatchCardStageProps, 'stream' | 'onClose'> & { className?: string }) {
+    const { t } = useUiLanguage()
     const [waiting, setWaiting] = useState(false)
     const [stage, setStage] = useState<Stage | null>(null)
     const [notice, setNotice] = useState('')
@@ -70,8 +72,8 @@ export default function WatchCardButton({ className = '', ...props }: Omit<Watch
             camera.then(stopCamera, () => {})
             const denied = ['NotAllowedError', 'SecurityError'].includes((error as Error)?.name)
             setNotice(denied
-                ? 'Kameranya nggak diizinin. Nggak apa-apa, kartunya tetap lengkap di sini.'
-                : 'Kamera nggak bisa dibuka di sini. Kartunya tetap lengkap, kok.')
+                ? 'Camera access was not allowed. The full card is still here.'
+                : 'The camera could not be opened here. The full card is still here.')
         } finally {
             setWaiting(false)
         }
@@ -81,7 +83,7 @@ export default function WatchCardButton({ className = '', ...props }: Omit<Watch
         stopCamera(live.current)
         live.current = null
         setStage(null)
-        setNotice(failed ? 'Kameranya berhenti. Kartunya tetap lengkap di sini.' : '')
+        setNotice(failed ? 'The camera stopped. The full card is still here.' : '')
         requestAnimationFrame(() => button.current?.focus({ preventScroll: true }))
     }, [])
 
@@ -95,12 +97,12 @@ export default function WatchCardButton({ className = '', ...props }: Omit<Watch
                 className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-full border-[1.5px] border-[#EE8A2E] bg-[#EE8A2E]/10 px-5 text-base font-semibold text-inherit transition-transform active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#EE8A2E]"
             >
                 <ScanLine className="h-5 w-5 text-[#C2660F]" aria-hidden="true" />
-                {waiting ? 'Izinin kameranya dulu, ya' : 'Munculin dari jam'}
+                {t(waiting ? 'Allow the camera first' : 'Bring it out of the watch')}
             </button>
             <p className="mt-2 text-center text-[13px] leading-snug opacity-75">
-                Pakai kamera. Gambarnya cuma diolah di HP lo, nggak dikirim atau disimpan.
+                {t('Uses your camera. The picture is only processed on your phone, never sent or saved.')}
             </p>
-            <p role="status" className={notice ? 'mt-2 rounded-2xl bg-black/5 px-4 py-3 text-center text-sm' : 'sr-only'}>{notice}</p>
+            <p role="status" className={notice ? 'mt-2 rounded-2xl bg-black/5 px-4 py-3 text-center text-sm' : 'sr-only'}>{notice && t(notice)}</p>
             {stage && <stage.view {...props} stream={stage.stream} onClose={close} />}
         </div>
     )
